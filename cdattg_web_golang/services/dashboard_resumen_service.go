@@ -15,14 +15,14 @@ type DashboardResumenService interface {
 }
 
 type dashboardResumenService struct {
-	scopeSvc       DashboardScopeService
-	asistenciaSvc  AsistenciaService
-	fichaRepo      repositories.FichaRepository
-	aprendizRepo   repositories.AprendizRepository
-	asistRepo      repositories.AsistenciaRepository
-	catalogoRepo   repositories.CatalogoRepository
+	scopeSvc     DashboardScopeService
+	asistenciaSvc AsistenciaService
+	fichaRepo    repositories.FichaRepository
+	aprendizRepo repositories.AprendizRepository
+	asistRepo    repositories.AsistenciaRepository
+	catalogoRepo repositories.CatalogoRepository
 	instructorRepo repositories.InstructorRepository
-	calendario     *CalendarioFormacionService
+	calendario   *CalendarioFormacionService
 }
 
 func NewDashboardResumenService() DashboardResumenService {
@@ -65,10 +65,10 @@ func newDashboardResumenResponse(fecha string, scope *DashboardScope, empty bool
 			RegionalIDs:     nil,
 			RegionalNombres: nil,
 		},
-		FichasSinSesion:      []dto.AsistenciaDashboardFichaSinSesion{},
-		PorSede:              []dto.DashboardSedeStats{},
-		PorJornada:           []dto.DashboardJornadaStats{},
-		PorRegional:          []dto.DashboardRegionalStats{},
+		FichasSinSesion:     []dto.AsistenciaDashboardFichaSinSesion{},
+		PorSede:             []dto.DashboardSedeStats{},
+		PorJornada:          []dto.DashboardJornadaStats{},
+		PorRegional:         []dto.DashboardRegionalStats{},
 		PorFicha:             []dto.AsistenciaDashboardPorFicha{},
 		UltimosDiasFormacion: []dto.DashboardDiaFormacionStats{},
 		JornadasActivas:      []string{},
@@ -108,12 +108,11 @@ func (s *dashboardResumenService) fillDashboardResumen(
 	porFichaActivas, totalEnFormacion := filtrarPorFichaEsperadas(porFichaRaw, esperados)
 	porFicha, _ := filtrarPorFichaEsperadas(porFichaRaw, formacionDia)
 	resolver := NewInstructorResponsableResolver(s.calendario)
-	conSesion := fichasConSesion(porFichaRaw)
-	sinSesionDTO, errSin := buildFichasSinSesionConMapa(formacionDia, s.asistRepo, fecha, resolver, conSesion)
+	sinSesionDTO, errSin := buildFichasSinSesionEsperadasWithResolver(formacionDia, s.asistRepo, fecha, resolver)
 	if errSin != nil {
 		return nil, errSin
 	}
-	sinSesionActivas, errSinAct := buildFichasSinSesionConMapa(esperados, s.asistRepo, fecha, resolver, conSesion)
+	sinSesionActivas, errSinAct := buildFichasSinSesionEsperadasWithResolver(esperados, s.asistRepo, fecha, resolver)
 	if errSinAct != nil {
 		return nil, errSinAct
 	}
