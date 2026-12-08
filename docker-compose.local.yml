@@ -1,0 +1,11 @@
+# Qué es: ajustes locales del backend (entorno de desarrollo y CORS de pruebas).
+# Por qué: en la máquina local no uso los orígenes ni el modo de producción.
+# Lo uso con: docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+# @author Cristian Deysdayr Jiménez
+
+services:
+  backend:
+    environment:
+      ENV: development
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:9082,http://127.0.0.1:9082,http://localhost:9080}
+      SMTP_ENABLED: ${SMTP_ENABLED:-false}

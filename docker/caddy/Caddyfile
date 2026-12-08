@@ -1,0 +1,7 @@
+# Qué es: proxy de ejemplo solo para la API.
+# Por qué: el dominio del front vive en el otro repo.
+# @author Cristian Deysdayr Jiménez
+
+apiacademica.jhonrojas.online {
+    reverse_proxy backend:8080
+}
