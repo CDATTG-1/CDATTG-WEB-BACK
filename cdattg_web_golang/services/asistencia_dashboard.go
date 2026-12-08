@@ -49,7 +49,6 @@ func filtrarFichasConFormacionEnFecha(
 	return out
 }
 
-
 func esFechaDashboardHoy(fecha string, loc *time.Location) bool {
 	now := time.Now().In(loc)
 	t, err := time.ParseInLocation(time.DateOnly, fecha, loc)
@@ -234,11 +233,29 @@ func sinSesionDTOFromFicha(
 	return item
 }
 
+func fichasConSesion(rows []repositories.DashboardFichaRow) map[uint]struct{} {
+	ids := make(map[uint]struct{}, len(rows))
+	for i := range rows {
+		ids[rows[i].FichaID] = struct{}{}
+	}
+	return ids
+}
+
 func buildFichasSinSesionEsperadasWithResolver(
 	esperados *dashboardEsperadosCalc,
 	repo repositories.AsistenciaRepository,
 	fecha string,
 	resolver *InstructorResponsableResolver,
+) ([]dto.AsistenciaDashboardFichaSinSesion, error) {
+	return buildFichasSinSesionConMapa(esperados, repo, fecha, resolver, nil)
+}
+
+func buildFichasSinSesionConMapa(
+	esperados *dashboardEsperadosCalc,
+	repo repositories.AsistenciaRepository,
+	fecha string,
+	resolver *InstructorResponsableResolver,
+	conSesion map[uint]struct{},
 ) ([]dto.AsistenciaDashboardFichaSinSesion, error) {
 	if esperados == nil || len(esperados.FichasEsperadas) == 0 {
 		return []dto.AsistenciaDashboardFichaSinSesion{}, nil
@@ -246,12 +263,18 @@ func buildFichasSinSesionEsperadasWithResolver(
 	out := make([]dto.AsistenciaDashboardFichaSinSesion, 0)
 	for i := range esperados.FichasEsperadas {
 		f := esperados.FichasEsperadas[i]
-		tieneSesion, err := fichaTieneSesionHoy(repo, f.ID, fecha)
-		if err != nil {
-			return nil, err
-		}
-		if tieneSesion {
-			continue
+		if conSesion != nil {
+			if _, ok := conSesion[f.ID]; ok {
+				continue
+			}
+		} else {
+			tieneSesion, err := fichaTieneSesionHoy(repo, f.ID, fecha)
+			if err != nil {
+				return nil, err
+			}
+			if tieneSesion {
+				continue
+			}
 		}
 		out = append(out, sinSesionDTOFromFicha(f, esperados.ConteoPorFicha, fecha, resolver))
 	}
@@ -301,7 +324,7 @@ func buildUltimosDiasFormacion(
 
 	collected := make([]dto.DashboardDiaFormacionStats, 0, dashboardDiasFormacionHistorial)
 	day := ref
-	for attempts := 0; len(collected) < dashboardDiasFormacionHistorial && attempts < 90; attempts++ {
+	for attempts := 0; len(collected) < dashboardDiasFormacionHistorial && attempts < 14; attempts++ {
 		dayStr := day.Format(time.DateOnly)
 		formacionDia, errForm := calcularDashboardEsperadosSedes(fichaRepo, aprendizRepo, sedeIDs, dayStr, false)
 		if errForm != nil {

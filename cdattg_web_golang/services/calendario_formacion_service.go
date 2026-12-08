@@ -11,19 +11,19 @@ import (
 
 // CalendarioFormacionService centraliza reglas de días hábiles de formación.
 type CalendarioFormacionService struct {
-	fichaRepo               repositories.FichaRepository
-	fichaDiasRepo           repositories.FichaDiasRepository
-	instFichaRepo           repositories.InstructorFichaRepository
-	instFichaDiasRepo       repositories.InstructorFichaDiasRepository
-	trasladoFechaRepo       repositories.InstructorFichaTrasladoFechaRepository
-	diaFestivoRepo          repositories.DiaFestivoRepository
-	diaSinFormacionRepo     repositories.DiaSinFormacionSedeRepository
+	fichaRepo                repositories.FichaRepository
+	fichaDiasRepo            repositories.FichaDiasRepository
+	instFichaRepo            repositories.InstructorFichaRepository
+	instFichaDiasRepo        repositories.InstructorFichaDiasRepository
+	trasladoFechaRepo        repositories.InstructorFichaTrasladoFechaRepository
+	diaFestivoRepo           repositories.DiaFestivoRepository
+	diaSinFormacionRepo      repositories.DiaSinFormacionSedeRepository
 	diaSinFormacionFichaRepo repositories.DiaSinFormacionFichaRepository
-	festivosCache           map[string]bool
-	festivosCacheMu         sync.RWMutex
-	sinFormacionSedeCache   map[uint]map[string]string
-	sinFormacionFichaCache  map[uint]map[string]string
-	sinFormacionCacheMu     sync.RWMutex
+	festivosCache            map[string]bool
+	festivosCacheMu          sync.RWMutex
+	sinFormacionSedeCache    map[uint]map[string]string
+	sinFormacionFichaCache   map[uint]map[string]string
+	sinFormacionCacheMu      sync.RWMutex
 }
 
 func NewCalendarioFormacionService() *CalendarioFormacionService {
@@ -195,36 +195,48 @@ func (s *CalendarioFormacionService) instructorTieneFormacionEnFecha(
 
 // EsSesionFormacionValida indica si una sesión de asistencia debe contar para inasistencias.
 func (s *CalendarioFormacionService) EsSesionFormacionValida(fichaID, instructorID uint, fecha time.Time) bool {
-	fecha = fechaCalendario(fecha)
-	if s.EsDiaFestivoColombia(fecha) {
+	ficha, err := s.fichaRepo.FindByID(fichaID)
+	if err != nil || ficha == nil {
 		return false
 	}
-	ficha, err := s.fichaRepo.FindByID(fichaID)
-	if err != nil || ficha == nil || !ficha.Status {
+	return s.EsSesionFormacionValidaConFicha(ficha, instructorID, fecha)
+}
+
+// EsSesionFormacionValidaConFicha usa la ficha que ya está en memoria y no la vuelve a leer completa.
+func (s *CalendarioFormacionService) EsSesionFormacionValidaConFicha(ficha *models.FichaCaracterizacion, instructorID uint, fecha time.Time) bool {
+	fecha = fechaCalendario(fecha)
+	if ficha == nil || !ficha.Status {
+		return false
+	}
+	if s.EsDiaFestivoColombia(fecha) {
 		return false
 	}
 	if ficha.SedeID != nil && *ficha.SedeID > 0 && s.EsDiaSinFormacionSede(*ficha.SedeID, fecha) {
 		return false
 	}
-	if s.EsDiaSinFormacionFicha(fichaID, fecha) {
+	if s.EsDiaSinFormacionFicha(ficha.ID, fecha) {
 		return false
 	}
-	ifc, err := s.instFichaRepo.FindByFichaIDAndInstructorID(fichaID, instructorID)
+	ifc, err := s.instFichaRepo.FindByFichaIDAndInstructorID(ficha.ID, instructorID)
 	if err != nil || ifc == nil {
 		return false
 	}
 	if config.RelaxarRestriccionAsistencia() {
 		return true
 	}
-	fichaDias, err := s.fichaDiasRepo.FindByFichaID(fichaID)
+	fichaDias := ficha.FichaDiasFormacion
+	if len(fichaDias) == 0 {
+		cargados, errDias := s.fichaDiasRepo.FindByFichaID(ficha.ID)
+		if errDias != nil {
+			return false
+		}
+		fichaDias = cargados
+	}
+	diasInst, err := s.instFichaDiasRepo.FindByInstructorAndFicha(instructorID, ficha.ID)
 	if err != nil {
 		return false
 	}
-	diasInst, err := s.instFichaDiasRepo.FindByInstructorAndFicha(instructorID, fichaID)
-	if err != nil {
-		return false
-	}
-	traslados, err := s.trasladoFechaRepo.FindByFichaInRange(fichaID, fecha, fecha)
+	traslados, err := s.trasladoFechaRepo.FindByFichaInRange(ficha.ID, fecha, fecha)
 	if err != nil {
 		return false
 	}

@@ -118,6 +118,7 @@ func (r *fichaRepository) FindActivasParaFechaConJornada(fecha time.Time, sedeID
 	}
 	var list []models.FichaCaracterizacion
 	err := q.Preload("Jornada").Preload("ProgramaFormacion").Preload("Sede").Preload("FichaDiasFormacion").
+		Preload("Instructor").Preload("Instructor.Persona").
 		Find(&list).Error
 	return list, err
 }

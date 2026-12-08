@@ -64,6 +64,9 @@ func (r *InstructorResponsableResolver) fallbackInstructorPrincipal(ficha models
 	if ficha.InstructorID == nil || *ficha.InstructorID == 0 {
 		return msgInstructorSinAsignar, nil
 	}
+	if ficha.Instructor != nil {
+		return instructorNombreFromModel(ficha.Instructor), ficha.InstructorID
+	}
 	full, err := r.fichaRepo.FindByID(ficha.ID)
 	if err != nil || full == nil || full.Instructor == nil {
 		return msgInstructorSinAsignar, nil
@@ -92,7 +95,8 @@ func (r *InstructorResponsableResolver) collectNombresInstructoresSesion(
 	var firstID *uint
 	for i := range list {
 		ifc := list[i]
-		if !r.calendario.EsSesionFormacionValida(ficha.ID, ifc.InstructorID, fechaT) {
+		fichaEnMemoria := ficha
+		if !r.calendario.EsSesionFormacionValidaConFicha(&fichaEnMemoria, ifc.InstructorID, fechaT) {
 			continue
 		}
 		nombre := r.nombreInstructorFicha(ifc, ficha.ID)
