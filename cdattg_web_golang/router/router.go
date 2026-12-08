@@ -25,6 +25,7 @@ const (
 	routeDiasSinFormacion        = "/dias-sin-formacion"
 	routeDiasSinFormacionFicha   = "/dias-sin-formacion-ficha"
 	routeConfiguracionAsistencia = "/configuracion-asistencia"
+	routeAlmacenamiento          = "/almacenamiento"
 
 	permVerPersonas                       = "VER PERSONAS"
 	permCrearPersona                      = "CREAR PERSONA"
@@ -97,6 +98,7 @@ func SetupRouter() *gin.Engine {
 	_ = handlers.NewMarcaHandler()
 	_ = handlers.NewContratoConvenioHandler()
 	jornadaHandler := handlers.NewJornadaHandler()
+	almacenamientoHandler := handlers.NewAlmacenamientoHandler()
 	diaSinFormacionHandler := handlers.NewDiaSinFormacionSedeHandler()
 	diaSinFormacionFichaHandler := handlers.NewDiaSinFormacionFichaHandler()
 	configAsistenciaHandler := handlers.NewConfiguracionAsistenciaHandler()
@@ -307,6 +309,8 @@ func SetupRouter() *gin.Engine {
 
 				administracion.GET(routeConfiguracionAsistencia, configAsistenciaHandler.Get)
 				administracion.PUT(routeConfiguracionAsistencia, configAsistenciaHandler.Update)
+
+				administracion.GET(routeAlmacenamiento, almacenamientoHandler.Get)
 			}
 
 			// Gestión de permisos y roles (ASIGNAR PERMISOS o SUPER ADMIN para roles)
