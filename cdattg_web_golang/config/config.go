@@ -2,8 +2,10 @@ package config
 
 import (
 	"log"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -108,15 +110,7 @@ func LoadConfig() {
 	}
 
 	AppConfig = &Config{
-		Database: DatabaseConfig{
-			Host:     getEnv("DB_HOST", "localhost"),
-			Port:     getEnv("DB_PORT", "5432"),
-			User:     getEnv("DB_USER", "jhon"),
-			Password: getEnv("DB_PASSWORD", "1234"),
-			Name:     getEnv("DB_NAME", "cdattg_web"),
-			SSLMode:  getEnv("DB_SSLMODE", "disable"),
-			TimeZone: getEnv("DB_TIMEZONE", "America/Bogota"),
-		},
+		Database: loadDatabaseConfig(),
 		Server: ServerConfig{
 			Port: getEnv("SERVER_PORT", "8080"),
 			Host: getEnv("SERVER_HOST", "0.0.0.0"),
@@ -173,6 +167,54 @@ func LoadConfig() {
 		},
 		Env: getEnv("ENV", "development"),
 	}
+}
+
+// loadDatabaseConfig usa DB_* cuando DB_HOST está definido (Docker local).
+// Si no, toma SUPABASE_DB_URL. Sin ninguna de las dos, quedan los valores locales.
+func loadDatabaseConfig() DatabaseConfig {
+	cfg := DatabaseConfig{
+		Host:     getEnv("DB_HOST", "localhost"),
+		Port:     getEnv("DB_PORT", "5432"),
+		User:     getEnv("DB_USER", "jhon"),
+		Password: getEnv("DB_PASSWORD", "1234"),
+		Name:     getEnv("DB_NAME", "cdattg_web"),
+		SSLMode:  getEnv("DB_SSLMODE", "disable"),
+		TimeZone: getEnv("DB_TIMEZONE", "America/Bogota"),
+	}
+	if os.Getenv("DB_HOST") != "" {
+		return cfg
+	}
+
+	raw := strings.TrimSpace(os.Getenv("SUPABASE_DB_URL"))
+	if raw == "" {
+		return cfg
+	}
+
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Hostname() == "" {
+		log.Println("SUPABASE_DB_URL no se pudo leer, se usa la conexión local")
+		return cfg
+	}
+
+	cfg.Host = parsed.Hostname()
+	if port := parsed.Port(); port != "" {
+		cfg.Port = port
+	}
+	if parsed.User != nil {
+		cfg.User = parsed.User.Username()
+		if password, ok := parsed.User.Password(); ok {
+			cfg.Password = password
+		}
+	}
+	if name := strings.TrimPrefix(parsed.Path, "/"); name != "" {
+		cfg.Name = name
+	}
+	if mode := parsed.Query().Get("sslmode"); mode != "" {
+		cfg.SSLMode = mode
+	} else if strings.Contains(cfg.Host, "supabase") {
+		cfg.SSLMode = "require"
+	}
+	return cfg
 }
 
 func getEnv(key, defaultValue string) string {
