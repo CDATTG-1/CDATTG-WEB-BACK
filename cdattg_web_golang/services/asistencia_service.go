@@ -821,7 +821,7 @@ func (s *asistenciaService) GetDashboard(sedeID *uint, fecha, tipoFormacion, jor
 		sede = *sedeID
 	}
 	clave := fmt.Sprintf("asist-dash|%d|%s|%s|%s", sede, fecha, tipoFormacion, jornada)
-	return RecordarConsulta(clave, 2*time.Minute, func() (*dto.AsistenciaDashboardResponse, error) {
+	return RecordarConsulta(clave, 5*time.Minute, func() (*dto.AsistenciaDashboardResponse, error) {
 		return s.armarDashboard(sedeID, fecha, tipoFormacion, jornada)
 	})
 }
@@ -984,7 +984,7 @@ func (s *asistenciaService) GetCasosBienestar(sedeID *uint, dias, minFallas int,
 		inst = *instructorLiderID
 	}
 	clave := fmt.Sprintf("bienestar|%d|%d|%d|%d|%s", sede, inst, dias, minFallas, tipoFormacion)
-	return RecordarConsulta(clave, 2*time.Minute, func() (*dto.CasosBienestarResponse, error) {
+	return RecordarConsulta(clave, 15*time.Minute, func() (*dto.CasosBienestarResponse, error) {
 		return s.armarCasosBienestar(sedeID, dias, minFallas, instructorLiderID, tipoFormacion)
 	})
 }

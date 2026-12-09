@@ -1,6 +1,7 @@
 /**
- * Recuerda por un momento el resultado de una consulta de solo lectura
- * para no volver a pedirla a la base mientras sigue vigente.
+ * Recuerda el resultado de una consulta de solo lectura.
+ * Si ya se pidió, la pantalla recibe esa copia al momento
+ * y la base se vuelve a leer en segundo plano cuando la copia envejece.
  *
  * @author Cristian Deysdayr Jiménez
  */
@@ -11,9 +12,12 @@ import (
 	"time"
 )
 
+const consultaRecuerdo = 45 * time.Minute
+
 type consultaGuardada struct {
-	hasta time.Time
-	val   any
+	frescoHasta time.Time
+	guardaHasta time.Time
+	val         any
 }
 
 type consultaEnCurso struct {
@@ -32,16 +36,24 @@ var (
 // aunque varias pantallas la pidan al mismo tiempo.
 func RecordarConsulta[T any](clave string, ttl time.Duration, cargar func() (T, error)) (T, error) {
 	var cero T
-	if val, ok := consultaVigente(clave); ok {
-		if typed, bien := val.(T); bien {
+	if item, ok := consultaGuardadaDe(clave); ok {
+		typed, bien := item.val.(T)
+		if bien && time.Now().Before(item.frescoHasta) {
+			return typed, nil
+		}
+		if bien && time.Now().Before(item.guardaHasta) {
+			refrescarConsulta(clave, ttl, cargar)
 			return typed, nil
 		}
 	}
 
 	consultasMu.Lock()
-	if val, ok := consultaVigente(clave); ok {
-		consultasMu.Unlock()
-		if typed, bien := val.(T); bien {
+	if item, ok := consultaGuardadaDe(clave); ok {
+		if typed, bien := item.val.(T); bien && time.Now().Before(item.guardaHasta) {
+			consultasMu.Unlock()
+			if time.Now().After(item.frescoHasta) {
+				refrescarConsulta(clave, ttl, cargar)
+			}
 			return typed, nil
 		}
 	}
@@ -59,30 +71,55 @@ func RecordarConsulta[T any](clave string, ttl time.Duration, cargar func() (T, 
 	consultasMu.Unlock()
 
 	val, err := cargar()
-	curso.val = val
-	curso.err = err
-	if err == nil {
-		consultasMem.Store(clave, consultaGuardada{hasta: time.Now().Add(ttl), val: val})
-	}
-	consultasMu.Lock()
-	delete(consultasEnCurso, clave)
-	close(curso.done)
-	consultasMu.Unlock()
+	terminarConsulta(clave, ttl, curso, val, err)
 	if err != nil {
 		return cero, err
 	}
 	return val, nil
 }
 
-func consultaVigente(clave string) (any, bool) {
+func refrescarConsulta[T any](clave string, ttl time.Duration, cargar func() (T, error)) {
+	consultasMu.Lock()
+	if _, ok := consultasEnCurso[clave]; ok {
+		consultasMu.Unlock()
+		return
+	}
+	curso := &consultaEnCurso{done: make(chan struct{})}
+	consultasEnCurso[clave] = curso
+	consultasMu.Unlock()
+
+	go func() {
+		val, err := cargar()
+		terminarConsulta(clave, ttl, curso, val, err)
+	}()
+}
+
+func terminarConsulta[T any](clave string, ttl time.Duration, curso *consultaEnCurso, val T, err error) {
+	curso.val = val
+	curso.err = err
+	if err == nil {
+		ahora := time.Now()
+		consultasMem.Store(clave, consultaGuardada{
+			frescoHasta: ahora.Add(ttl),
+			guardaHasta: ahora.Add(ttl + consultaRecuerdo),
+			val:         val,
+		})
+	}
+	consultasMu.Lock()
+	delete(consultasEnCurso, clave)
+	close(curso.done)
+	consultasMu.Unlock()
+}
+
+func consultaGuardadaDe(clave string) (consultaGuardada, bool) {
 	guardada, ok := consultasMem.Load(clave)
 	if !ok {
-		return nil, false
+		return consultaGuardada{}, false
 	}
 	item := guardada.(consultaGuardada)
-	if time.Now().After(item.hasta) {
+	if time.Now().After(item.guardaHasta) {
 		consultasMem.Delete(clave)
-		return nil, false
+		return consultaGuardada{}, false
 	}
-	return item.val, true
+	return item, true
 }

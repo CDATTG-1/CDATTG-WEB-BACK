@@ -14,7 +14,7 @@ import (
 	"github.com/sena/cdattg-web-golang/utils"
 )
 
-const analisisCacheTTL = 3 * time.Minute
+const analisisCacheTTL = 15 * time.Minute
 
 func claveAnalisis(userID uint, roles []string, p AsistenciaAnalisisParams) string {
 	copiados := append([]string(nil), roles...)

@@ -20,7 +20,7 @@ type resumenDiaGuardado struct {
 
 var resumenDiaCache sync.Map
 
-const resumenDiaTTL = 2 * time.Minute
+const resumenDiaTTL = 5 * time.Minute
 
 func claveResumenDia(sedeID *uint, fecha string) string {
 	sede := "0"
@@ -513,7 +513,11 @@ func (r *asistenciaRepository) GetDashboardResumen(sedeID *uint, fecha string) (
 		       COALESCE(NULLIF(BTRIM(fc.tipo_formacion), ''), 'FORMACION_REGULAR') AS tipo_formacion,
 		       COUNT(DISTINCT CASE WHEN ` + asistSQLAsistioEfectivoAA + ` THEN aa.aprendiz_ficha_id END)::int AS cantidad_vinieron,
 		       COUNT(DISTINCT CASE WHEN aa.hora_ingreso IS NOT NULL AND aa.hora_salida IS NULL THEN aa.aprendiz_ficha_id END)::int AS cantidad_en_formacion,
-		       COUNT(DISTINCT af.id)::int AS total_aprendices
+		       COALESCE((
+		         SELECT COUNT(af.id)::int
+		         FROM aprendices af
+		         WHERE af.ficha_caracterizacion_id = fc.id AND af.estado = true
+		       ), 0) AS total_aprendices
 		FROM asistencias a
 		INNER JOIN instructor_fichas_caracterizacion ifc ON a.instructor_ficha_id = ifc.id
 		INNER JOIN fichas_caracterizacion fc ON ifc.ficha_id = fc.id
@@ -521,7 +525,6 @@ func (r *asistenciaRepository) GetDashboardResumen(sedeID *uint, fecha string) (
 		LEFT JOIN jornadas j ON fc.jornada_id = j.id
 		LEFT JOIN sedes s ON fc.sede_id = s.id
 		LEFT JOIN asistencia_aprendices aa ON aa.asistencia_id = a.id
-		LEFT JOIN aprendices af ON af.ficha_caracterizacion_id = fc.id AND af.estado = true
 		WHERE a.fecha >= ? AND a.fecha < ?
 	`
 	args := []interface{}{tInicio, tFin}

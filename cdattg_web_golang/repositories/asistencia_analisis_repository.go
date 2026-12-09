@@ -110,6 +110,17 @@ func (r *asistenciaAnalisisRepository) FindSesionesDetalle(
 	filtros AnalisisSesionFiltros,
 ) ([]SesionDetalleRow, error) {
 	q := r.baseJoin(r.db).
+		Joins(`LEFT JOIN (
+			SELECT aa.asistencia_id,
+			       MIN(aa.hora_ingreso) AS min_ingreso,
+			       MAX(aa.hora_salida) AS max_salida
+			FROM asistencia_aprendices aa
+			INNER JOIN asistencias af ON af.id = aa.asistencia_id
+			WHERE aa.deleted_at IS NULL
+			  AND af.deleted_at IS NULL
+			  AND af.fecha >= ? AND af.fecha < ?
+			GROUP BY aa.asistencia_id
+		) horas ON horas.asistencia_id = a.id`, desde, hasta).
 		Select(`
 			a.id AS asistencia_id,
 			fc.id AS ficha_id,
@@ -118,17 +129,8 @@ func (r *asistenciaAnalisisRepository) FindSesionesDetalle(
 			COALESCE(j.nombre, '') AS jornada_nombre,
 			fc.status AS ficha_activa,
 			a.fecha AS fecha,
-			COALESCE(
-				(SELECT MIN(aa.hora_ingreso) FROM asistencia_aprendices aa
-				 WHERE aa.asistencia_id = a.id AND aa.deleted_at IS NULL AND aa.hora_ingreso IS NOT NULL),
-				a.hora_inicio,
-				a.created_at
-			) AS primera_hora,
-			COALESCE(
-				(SELECT MAX(aa.hora_salida) FROM asistencia_aprendices aa
-				 WHERE aa.asistencia_id = a.id AND aa.deleted_at IS NULL AND aa.hora_salida IS NOT NULL),
-				a.hora_fin
-			) AS ultima_hora`).
+			COALESCE(horas.min_ingreso, a.hora_inicio, a.created_at) AS primera_hora,
+			COALESCE(horas.max_salida, a.hora_fin) AS ultima_hora`).
 		Where("a.deleted_at IS NULL AND a.fecha >= ? AND a.fecha < ?", desde, hasta)
 	q = r.applySedeFilter(q, sedeIDs)
 	q = r.applyEstadoFichaFilter(q, filtros.EstadoFicha)

@@ -12,7 +12,7 @@ import (
 	"github.com/sena/cdattg-web-golang/utils"
 )
 
-const resumenDashboardTTL = 2 * time.Minute
+const resumenDashboardTTL = 5 * time.Minute
 
 func claveResumenDashboard(userID uint, roles []string, fecha string, regionalID, sedeID *uint) string {
 	copiados := append([]string(nil), roles...)
