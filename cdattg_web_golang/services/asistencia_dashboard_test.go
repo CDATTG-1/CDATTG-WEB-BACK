@@ -46,6 +46,20 @@ func jornadaContinua() *models.Jornada {
 	}
 }
 
+func TestFichasDelDiaRespetaElDiaDeFormacion(t *testing.T) {
+	lunes := time.Date(2026, 6, 1, 8, 0, 0, 0, time.Local) // lunes
+	conLunes := fichaTest(1, "111", jornadaManana())
+	conLunes.Status = true
+	conLunes.FichaDiasFormacion = []models.FichaDiasFormacion{{DiaFormacionID: 1}}
+	conMartes := fichaTest(2, "222", jornadaTarde())
+	conMartes.Status = true
+	conMartes.FichaDiasFormacion = []models.FichaDiasFormacion{{DiaFormacionID: 2}}
+	delDia := fichasDelDia([]models.FichaCaracterizacion{conLunes, conMartes}, lunes, nil)
+	if len(delDia) != 1 || delDia[0].ID != 1 {
+		t.Fatalf("el lunes solo entra la ficha de ese día, got %+v", delDia)
+	}
+}
+
 func TestFiltrarFichasEsperadasDashboard_jornadaManana10am(t *testing.T) {
 	loc := time.Local
 	ref := time.Date(2026, 6, 2, 10, 0, 0, 0, loc) // martes 10:00

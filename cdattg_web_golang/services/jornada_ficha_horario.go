@@ -2,12 +2,23 @@ package services
 
 import (
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/sena/cdattg-web-golang/database"
 	"github.com/sena/cdattg-web-golang/models"
 	"github.com/sena/cdattg-web-golang/repositories"
 )
+
+// La misma jornada se consulta muchas veces al armar el panel. Se recuerda un momento.
+const plantillaJornadaTTL = 45 * time.Second
+
+type plantillaRecordada struct {
+	hasta   time.Time
+	bloques []HorarioBloqueInput
+}
+
+var plantillasJornada sync.Map
 
 // ValidarHorarioFichaEnMomento indica si el momento cae en algún bloque horario de la ficha ese día.
 func ValidarHorarioFichaEnMomento(ficha *models.FichaCaracterizacion, diaFormacionID uint, now time.Time) bool {
@@ -32,6 +43,12 @@ func BloquesJornadaPlantilla(jornadaID uint) ([]HorarioBloqueInput, error) {
 	if database.GetDB() == nil {
 		return nil, errors.New("base de datos no disponible")
 	}
+	if guardada, ok := plantillasJornada.Load(jornadaID); ok {
+		item := guardada.(plantillaRecordada)
+		if time.Now().Before(item.hasta) {
+			return item.bloques, nil
+		}
+	}
 	bloques, err := repositories.NewJornadaBloqueRepository().FindByJornadaID(jornadaID)
 	if err != nil {
 		return nil, err
@@ -47,5 +64,9 @@ func BloquesJornadaPlantilla(jornadaID uint) ([]HorarioBloqueInput, error) {
 			Orden:          b.Orden,
 		}
 	}
+	plantillasJornada.Store(jornadaID, plantillaRecordada{
+		hasta:   time.Now().Add(plantillaJornadaTTL),
+		bloques: out,
+	})
 	return out, nil
 }

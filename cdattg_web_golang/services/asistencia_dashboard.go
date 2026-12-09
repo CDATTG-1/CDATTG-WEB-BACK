@@ -49,7 +49,6 @@ func filtrarFichasConFormacionEnFecha(
 	return out
 }
 
-
 func esFechaDashboardHoy(fecha string, loc *time.Location) bool {
 	now := time.Now().In(loc)
 	t, err := time.ParseInLocation(time.DateOnly, fecha, loc)
@@ -243,12 +242,35 @@ func buildFichasSinSesionEsperadasWithResolver(
 	if esperados == nil || len(esperados.FichasEsperadas) == 0 {
 		return []dto.AsistenciaDashboardFichaSinSesion{}, nil
 	}
+	if resolver != nil {
+		resolver.prepararLote(esperados.FichasEsperadas, fecha)
+	}
+	var conSesion map[uint]struct{}
+	sesionEnLote := false
+	if lector, ok := repo.(sesionFichasReader); ok {
+		ids := make([]uint, len(esperados.FichasEsperadas))
+		for i := range esperados.FichasEsperadas {
+			ids[i] = esperados.FichasEsperadas[i].ID
+		}
+		var errLote error
+		conSesion, errLote = lector.FichaIDsConSesion(fecha, ids)
+		if errLote != nil {
+			return nil, errLote
+		}
+		sesionEnLote = true
+	}
 	out := make([]dto.AsistenciaDashboardFichaSinSesion, 0)
 	for i := range esperados.FichasEsperadas {
 		f := esperados.FichasEsperadas[i]
-		tieneSesion, err := fichaTieneSesionHoy(repo, f.ID, fecha)
-		if err != nil {
-			return nil, err
+		tieneSesion := false
+		if sesionEnLote {
+			_, tieneSesion = conSesion[f.ID]
+		} else {
+			var errSesion error
+			tieneSesion, errSesion = fichaTieneSesionHoy(repo, f.ID, fecha)
+			if errSesion != nil {
+				return nil, errSesion
+			}
 		}
 		if tieneSesion {
 			continue

@@ -5,25 +5,26 @@ import (
 	"time"
 
 	"github.com/sena/cdattg-web-golang/config"
+	"github.com/sena/cdattg-web-golang/database"
 	"github.com/sena/cdattg-web-golang/models"
 	"github.com/sena/cdattg-web-golang/repositories"
 )
 
 // CalendarioFormacionService centraliza reglas de días hábiles de formación.
 type CalendarioFormacionService struct {
-	fichaRepo               repositories.FichaRepository
-	fichaDiasRepo           repositories.FichaDiasRepository
-	instFichaRepo           repositories.InstructorFichaRepository
-	instFichaDiasRepo       repositories.InstructorFichaDiasRepository
-	trasladoFechaRepo       repositories.InstructorFichaTrasladoFechaRepository
-	diaFestivoRepo          repositories.DiaFestivoRepository
-	diaSinFormacionRepo     repositories.DiaSinFormacionSedeRepository
+	fichaRepo                repositories.FichaRepository
+	fichaDiasRepo            repositories.FichaDiasRepository
+	instFichaRepo            repositories.InstructorFichaRepository
+	instFichaDiasRepo        repositories.InstructorFichaDiasRepository
+	trasladoFechaRepo        repositories.InstructorFichaTrasladoFechaRepository
+	diaFestivoRepo           repositories.DiaFestivoRepository
+	diaSinFormacionRepo      repositories.DiaSinFormacionSedeRepository
 	diaSinFormacionFichaRepo repositories.DiaSinFormacionFichaRepository
-	festivosCache           map[string]bool
-	festivosCacheMu         sync.RWMutex
-	sinFormacionSedeCache   map[uint]map[string]string
-	sinFormacionFichaCache  map[uint]map[string]string
-	sinFormacionCacheMu     sync.RWMutex
+	festivosCache            map[string]bool
+	festivosCacheMu          sync.RWMutex
+	sinFormacionSedeCache    map[uint]map[string]string
+	sinFormacionFichaCache   map[uint]map[string]string
+	sinFormacionCacheMu      sync.RWMutex
 }
 
 func NewCalendarioFormacionService() *CalendarioFormacionService {
@@ -296,6 +297,80 @@ func (s *CalendarioFormacionService) PrecargarSinFormacionSede(sedeID uint, desd
 				continue
 			}
 			s.sinFormacionSedeCache[sedeID][d.Format(time.DateOnly)] = row.Motivo
+		}
+	}
+	return nil
+}
+
+// PrecargarSinFormacionSedes calienta la caché de varias sedes con una sola lectura.
+func (s *CalendarioFormacionService) PrecargarSinFormacionSedes(ids []uint, desde, hasta time.Time) error {
+	if len(ids) == 0 || database.GetDB() == nil {
+		return nil
+	}
+	var rows []models.DiaSinFormacionSede
+	err := database.GetDB().
+		Where("sede_id IN ? AND fecha_inicio <= ? AND fecha_fin >= ?", ids, hasta, desde).
+		Order("id ASC").
+		Find(&rows).Error
+	if err != nil {
+		return err
+	}
+	s.sinFormacionCacheMu.Lock()
+	defer s.sinFormacionCacheMu.Unlock()
+	for _, id := range ids {
+		if s.sinFormacionSedeCache[id] == nil {
+			s.sinFormacionSedeCache[id] = make(map[string]string)
+		}
+		for d := fechaCalendario(desde); !d.After(fechaCalendario(hasta)); d = d.AddDate(0, 0, 1) {
+			s.sinFormacionSedeCache[id][d.Format(time.DateOnly)] = ""
+		}
+	}
+	for _, row := range rows {
+		if s.sinFormacionSedeCache[row.SedeID] == nil {
+			s.sinFormacionSedeCache[row.SedeID] = make(map[string]string)
+		}
+		for d := fechaCalendario(row.FechaInicio); !d.After(fechaCalendario(row.FechaFin)); d = d.AddDate(0, 0, 1) {
+			if d.Before(fechaCalendario(desde)) || d.After(fechaCalendario(hasta)) {
+				continue
+			}
+			s.sinFormacionSedeCache[row.SedeID][d.Format(time.DateOnly)] = row.Motivo
+		}
+	}
+	return nil
+}
+
+// PrecargarSinFormacionFichas calienta la caché de varias fichas con una sola lectura.
+func (s *CalendarioFormacionService) PrecargarSinFormacionFichas(ids []uint, desde, hasta time.Time) error {
+	if len(ids) == 0 || database.GetDB() == nil {
+		return nil
+	}
+	var rows []models.DiaSinFormacionFicha
+	err := database.GetDB().
+		Where("ficha_id IN ? AND fecha_inicio <= ? AND fecha_fin >= ?", ids, hasta, desde).
+		Order("id ASC").
+		Find(&rows).Error
+	if err != nil {
+		return err
+	}
+	s.sinFormacionCacheMu.Lock()
+	defer s.sinFormacionCacheMu.Unlock()
+	for _, id := range ids {
+		if s.sinFormacionFichaCache[id] == nil {
+			s.sinFormacionFichaCache[id] = make(map[string]string)
+		}
+		for d := fechaCalendario(desde); !d.After(fechaCalendario(hasta)); d = d.AddDate(0, 0, 1) {
+			s.sinFormacionFichaCache[id][d.Format(time.DateOnly)] = ""
+		}
+	}
+	for _, row := range rows {
+		if s.sinFormacionFichaCache[row.FichaID] == nil {
+			s.sinFormacionFichaCache[row.FichaID] = make(map[string]string)
+		}
+		for d := fechaCalendario(row.FechaInicio); !d.After(fechaCalendario(row.FechaFin)); d = d.AddDate(0, 0, 1) {
+			if d.Before(fechaCalendario(desde)) || d.After(fechaCalendario(hasta)) {
+				continue
+			}
+			s.sinFormacionFichaCache[row.FichaID][d.Format(time.DateOnly)] = row.Motivo
 		}
 	}
 	return nil

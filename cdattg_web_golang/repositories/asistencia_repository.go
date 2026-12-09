@@ -2,13 +2,33 @@ package repositories
 
 import (
 	"errors"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sena/cdattg-web-golang/database"
 	"github.com/sena/cdattg-web-golang/models"
 	"gorm.io/gorm"
 )
+
+type resumenDiaGuardado struct {
+	hasta time.Time
+	total int
+	rows  []DashboardFichaRow
+}
+
+var resumenDiaCache sync.Map
+
+const resumenDiaTTL = 20 * time.Second
+
+func claveResumenDia(sedeID *uint, fecha string) string {
+	sede := "0"
+	if sedeID != nil {
+		sede = strconv.FormatUint(uint64(*sedeID), 10)
+	}
+	return fecha + "|" + sede
+}
 
 const (
 	asistPreloadInstructorFichaFicha        = "InstructorFicha.Ficha"
@@ -22,7 +42,7 @@ const (
     AND (aa_sesion.estado IS NULL OR aa_sesion.estado = '' OR aa_sesion.estado = 'ASISTENCIA_COMPLETA' OR aa_sesion.estado = 'ASISTENCIA_PARCIAL')`
 	asistSQLAsistioEfectivoAA = `aa.hora_ingreso IS NOT NULL
     AND (aa.estado IS NULL OR aa.estado = '' OR aa.estado = 'ASISTENCIA_COMPLETA' OR aa.estado = 'ASISTENCIA_PARCIAL')`
-	codigoInasistenciaJustificada = "INASISTENCIA_JUSTIFICADA"
+	codigoInasistenciaJustificada     = "INASISTENCIA_JUSTIFICADA"
 	asistSQLInasistenciaJustificadaAA = `EXISTS (
     SELECT 1 FROM asistencia_aprendiz_tipo_observacion aato
     INNER JOIN tipos_observacion_asistencia toa ON toa.id = aato.tipo_observacion_id
@@ -80,17 +100,17 @@ type AsistenciaRepository interface {
 
 // CasosBienestarRow una fila para el reporte de casos de bienestar (aprendices con N+ inasistencias)
 type CasosBienestarRow struct {
-	AprendizID           uint
-	PersonaNombre        string
-	NumeroDocumento      string
-	FichaNumero          string
-	ProgramaNombre       string
-	SedeNombre           string
-	JornadaNombre        string
-	TipoFormacion        string
-	InstructorNombre     string
-	AmbienteNombre       string
-	ModalidadNombre      string
+	AprendizID                uint
+	PersonaNombre             string
+	NumeroDocumento           string
+	FichaNumero               string
+	ProgramaNombre            string
+	SedeNombre                string
+	JornadaNombre             string
+	TipoFormacion             string
+	InstructorNombre          string
+	AmbienteNombre            string
+	ModalidadNombre           string
 	TotalSesiones             int
 	AsistenciasEfectivas      int
 	Inasistencias             int // sin justificar (alerta bienestar)
@@ -119,21 +139,21 @@ const (
 
 // SesionSinAsistenciaTomadaRow incumplimiento del instructor: sesión vacía o día programado sin sesión.
 type SesionSinAsistenciaTomadaRow struct {
-	AsistenciaID        uint
-	InstructorFichaID   uint
-	FichaID             uint
-	FichaNumero         string
-	InstructorID        uint
-	InstructorNombre    string
-	NumeroDocumento     string
-	ProgramaNombre      string
-	SedeNombre          string
-	JornadaNombre       string
-	TipoFormacion       string
-	SedeID              uint
-	Fecha               time.Time
-	IsFinished          bool
-	TipoIncumplimiento  string
+	AsistenciaID       uint
+	InstructorFichaID  uint
+	FichaID            uint
+	FichaNumero        string
+	InstructorID       uint
+	InstructorNombre   string
+	NumeroDocumento    string
+	ProgramaNombre     string
+	SedeNombre         string
+	JornadaNombre      string
+	TipoFormacion      string
+	SedeID             uint
+	Fecha              time.Time
+	IsFinished         bool
+	TipoIncumplimiento string
 }
 
 // AsignacionInstructorFichaReporteRaw asignación activa instructor–ficha para reporte de coordinación.
@@ -351,6 +371,76 @@ func (r *asistenciaRepository) FindIDsByFichaIDAndFecha(fichaID uint, fecha stri
 	return out, nil
 }
 
+// FichaIDsConSesion dice qué fichas ya tienen sesión ese día, en una sola lectura.
+func (r *asistenciaRepository) FichaIDsConSesion(fecha string, fichaIDs []uint) (map[uint]struct{}, error) {
+	out := make(map[uint]struct{})
+	if r.db == nil || len(fichaIDs) == 0 {
+		return out, nil
+	}
+	tInicio, tFin, err := parseDashboardFechaRange(fecha)
+	if err != nil {
+		return nil, err
+	}
+	var ids []struct {
+		FichaID uint `gorm:"column:ficha_id"`
+	}
+	err = r.db.Table("asistencias a").
+		Select("DISTINCT ifc.ficha_id AS ficha_id").
+		Joins("INNER JOIN instructor_fichas_caracterizacion ifc ON a.instructor_ficha_id = ifc.id AND ifc.deleted_at IS NULL").
+		Where("ifc.ficha_id IN ? AND a.deleted_at IS NULL AND a.fecha >= ? AND a.fecha < ?", fichaIDs, tInicio, tFin).
+		Scan(&ids).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		out[id.FichaID] = struct{}{}
+	}
+	return out, nil
+}
+
+// VinieronPorFichaEntre cuenta asistencias efectivas por ficha y día civil, en una sola lectura.
+func (r *asistenciaRepository) VinieronPorFichaEntre(desde, hasta time.Time, sedeIDs []uint) (map[string]map[uint]int, error) {
+	out := make(map[string]map[uint]int)
+	if r.db == nil {
+		return out, nil
+	}
+	type fila struct {
+		FichaID  uint   `gorm:"column:ficha_id"`
+		Dia      string `gorm:"column:dia"`
+		Cantidad int    `gorm:"column:cantidad"`
+	}
+	raw := `
+		SELECT fc.id AS ficha_id,
+		       to_char(a.fecha AT TIME ZONE ?, 'YYYY-MM-DD') AS dia,
+		       COUNT(DISTINCT CASE WHEN ` + asistSQLAsistioEfectivoAA + ` THEN aa.aprendiz_ficha_id END)::int AS cantidad
+		FROM asistencias a
+		INNER JOIN instructor_fichas_caracterizacion ifc ON a.instructor_ficha_id = ifc.id
+		INNER JOIN fichas_caracterizacion fc ON ifc.ficha_id = fc.id
+		LEFT JOIN asistencia_aprendices aa ON aa.asistencia_id = a.id
+		WHERE a.fecha >= ? AND a.fecha < ?
+	`
+	args := []interface{}{time.Local.String(), desde, hasta}
+	if len(sedeIDs) == 1 {
+		raw += asistSQLFilterSedeFicha
+		args = append(args, sedeIDs[0])
+	} else if len(sedeIDs) > 1 {
+		raw += " AND fc.sede_id IN ?"
+		args = append(args, sedeIDs)
+	}
+	raw += " GROUP BY fc.id, 2"
+	var rows []fila
+	if err := r.db.Raw(raw, args...).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if out[rows[i].Dia] == nil {
+			out[rows[i].Dia] = make(map[uint]int)
+		}
+		out[rows[i].Dia][rows[i].FichaID] = rows[i].Cantidad
+	}
+	return out, nil
+}
+
 func (r *asistenciaRepository) Update(a *models.Asistencia) error {
 	return r.db.Save(a).Error
 }
@@ -362,30 +452,45 @@ func (r *asistenciaRepository) GetDashboardResumen(sedeID *uint, fecha string) (
 	if err != nil {
 		return 0, nil, err
 	}
+	clave := claveResumenDia(sedeID, fecha)
+	if previa, ok := resumenDiaCache.Load(clave); ok {
+		item := previa.(resumenDiaGuardado)
+		if time.Now().Before(item.hasta) {
+			return item.total, item.rows, nil
+		}
+	}
 
-	// IDs de asistencias del día (y sede si aplica)
-	var asistenciaIDs []uint
-	q := r.db.Table("asistencias a").
+	var alguna uint
+	existe := r.db.Table("asistencias a").
 		Select("a.id").
 		Joins("INNER JOIN instructor_fichas_caracterizacion ifc ON a.instructor_ficha_id = ifc.id").
 		Joins("INNER JOIN fichas_caracterizacion fc ON ifc.ficha_id = fc.id").
-		Where("a.fecha >= ? AND a.fecha < ?", tInicio, tFin)
+		Where("a.fecha >= ? AND a.fecha < ?", tInicio, tFin).
+		Limit(1)
 	if sedeID != nil && *sedeID > 0 {
-		q = q.Where("fc.sede_id = ?", *sedeID)
+		existe = existe.Where("fc.sede_id = ?", *sedeID)
 	}
-	if err := q.Pluck("a.id", &asistenciaIDs).Error; err != nil {
+	if err := existe.Scan(&alguna).Error; err != nil {
 		return 0, nil, err
 	}
-	if len(asistenciaIDs) == 0 {
-		return 0, []DashboardFichaRow{}, nil
+	if alguna == 0 {
+		vacio := []DashboardFichaRow{}
+		resumenDiaCache.Store(clave, resumenDiaGuardado{hasta: time.Now().Add(resumenDiaTTL), rows: vacio})
+		return 0, vacio, nil
 	}
 
-	// Total aprendices que están "en formación" ahora (entraron y aún no han registrado salida)
+	// Total aprendices que están "en formación" ahora (entraron y aún no han registrado salida).
+	// Una sola cuenta, sin traer todos los id a la aplicación.
 	var total int64
-	if err := r.db.Table("asistencia_aprendices aa").
-		Where("aa.asistencia_id IN ? AND aa.hora_ingreso IS NOT NULL AND aa.hora_salida IS NULL", asistenciaIDs).
-		Select("COUNT(DISTINCT aa.aprendiz_ficha_id)").
-		Scan(&total).Error; err != nil {
+	cuenta := r.db.Table("asistencia_aprendices aa").
+		Joins("INNER JOIN asistencias a ON a.id = aa.asistencia_id").
+		Joins("INNER JOIN instructor_fichas_caracterizacion ifc ON a.instructor_ficha_id = ifc.id").
+		Joins("INNER JOIN fichas_caracterizacion fc ON ifc.ficha_id = fc.id").
+		Where("a.fecha >= ? AND a.fecha < ? AND aa.hora_ingreso IS NOT NULL AND aa.hora_salida IS NULL", tInicio, tFin)
+	if sedeID != nil && *sedeID > 0 {
+		cuenta = cuenta.Where("fc.sede_id = ?", *sedeID)
+	}
+	if err := cuenta.Select("COUNT(DISTINCT aa.aprendiz_ficha_id)").Scan(&total).Error; err != nil {
 		return 0, nil, err
 	}
 	totalAprendices = int(total)
@@ -442,6 +547,11 @@ func (r *asistenciaRepository) GetDashboardResumen(sedeID *uint, fecha string) (
 			TotalAprendices:     rows[i].TotalAprendices,
 		}
 	}
+	resumenDiaCache.Store(clave, resumenDiaGuardado{
+		hasta: time.Now().Add(resumenDiaTTL),
+		total: totalAprendices,
+		rows:  porFicha,
+	})
 	return totalAprendices, porFicha, nil
 }
 
@@ -748,7 +858,7 @@ SELECT
     AND (aa.estado IS NULL OR aa.estado = '' OR aa.estado = 'ASISTENCIA_COMPLETA' OR aa.estado = 'ASISTENCIA_PARCIAL'),
     false
   ) AS asistio_efectivo,
-  COALESCE(`+asistSQLInasistenciaJustificadaAA+`, false) AS justificada,
+  COALESCE(` + asistSQLInasistenciaJustificadaAA + `, false) AS justificada,
   COALESCE(aa.observaciones, '') AS observaciones
 FROM asistencias a
 INNER JOIN instructor_fichas_caracterizacion ifc ON a.instructor_ficha_id = ifc.id

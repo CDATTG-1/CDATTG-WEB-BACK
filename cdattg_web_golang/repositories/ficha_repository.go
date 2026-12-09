@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -118,6 +119,26 @@ func (r *fichaRepository) FindActivasParaFechaConJornada(fecha time.Time, sedeID
 	}
 	var list []models.FichaCaracterizacion
 	err := q.Preload("Jornada").Preload("ProgramaFormacion").Preload("Sede").Preload("FichaDiasFormacion").
+		Find(&list).Error
+	return list, err
+}
+
+// FindActivasDesde trae las fichas activas vigentes desde una fecha, con jornada, sede y días.
+// El panel filtra el día de la semana en memoria para no repetir esta lectura.
+func (r *fichaRepository) FindActivasDesde(desde time.Time, sedeID *uint) ([]models.FichaCaracterizacion, error) {
+	if r.db == nil {
+		return nil, errors.New("base de datos no disponible")
+	}
+	q := r.db.Where(fichaCondStatus, true)
+	if !config.IgnorarVigenciaFicha() {
+		q = q.Where(fichaCondFechaFinVigente, desde.Format(time.DateOnly))
+	}
+	if sedeID != nil && *sedeID > 0 {
+		q = q.Where("sede_id = ?", *sedeID)
+	}
+	var list []models.FichaCaracterizacion
+	err := q.Preload("Jornada").Preload("ProgramaFormacion").Preload("Sede").Preload("FichaDiasFormacion").
+		Preload("Instructor").Preload("Instructor.Persona").
 		Find(&list).Error
 	return list, err
 }

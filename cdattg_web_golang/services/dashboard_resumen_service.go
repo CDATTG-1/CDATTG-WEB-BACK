@@ -2,7 +2,10 @@ package services
 
 import (
 	"math"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sena/cdattg-web-golang/dto"
@@ -10,19 +13,42 @@ import (
 	"github.com/sena/cdattg-web-golang/utils"
 )
 
+type resumenGuardado struct {
+	hasta time.Time
+	resp  *dto.DashboardResumenResponse
+}
+
+var resumenesDashboard sync.Map
+
+const resumenDashboardTTL = 20 * time.Second
+
+func claveResumenDashboard(userID uint, roles []string, fecha string, regionalID, sedeID *uint) string {
+	copiados := append([]string(nil), roles...)
+	sort.Strings(copiados)
+	regional, sede := uint(0), uint(0)
+	if regionalID != nil {
+		regional = *regionalID
+	}
+	if sedeID != nil {
+		sede = *sedeID
+	}
+	return strconv.FormatUint(uint64(userID), 10) + "|" + strings.Join(copiados, ",") + "|" + fecha + "|" +
+		strconv.FormatUint(uint64(regional), 10) + "|" + strconv.FormatUint(uint64(sede), 10)
+}
+
 type DashboardResumenService interface {
 	GetResumen(userID uint, roles []string, fecha string, regionalID, sedeID *uint) (*dto.DashboardResumenResponse, error)
 }
 
 type dashboardResumenService struct {
-	scopeSvc     DashboardScopeService
-	asistenciaSvc AsistenciaService
-	fichaRepo    repositories.FichaRepository
-	aprendizRepo repositories.AprendizRepository
-	asistRepo    repositories.AsistenciaRepository
-	catalogoRepo repositories.CatalogoRepository
+	scopeSvc       DashboardScopeService
+	asistenciaSvc  AsistenciaService
+	fichaRepo      repositories.FichaRepository
+	aprendizRepo   repositories.AprendizRepository
+	asistRepo      repositories.AsistenciaRepository
+	catalogoRepo   repositories.CatalogoRepository
 	instructorRepo repositories.InstructorRepository
-	calendario   *CalendarioFormacionService
+	calendario     *CalendarioFormacionService
 }
 
 func NewDashboardResumenService() DashboardResumenService {
@@ -44,6 +70,13 @@ func (s *dashboardResumenService) GetResumen(userID uint, roles []string, fecha 
 		loc := utils.AppLocation()
 		fecha = time.Now().In(loc).Format(time.DateOnly)
 	}
+	clave := claveResumenDashboard(userID, roles, fecha, regionalID, sedeID)
+	if previa, ok := resumenesDashboard.Load(clave); ok {
+		item := previa.(resumenGuardado)
+		if time.Now().Before(item.hasta) && item.resp != nil {
+			return item.resp, nil
+		}
+	}
 	scope, err := s.scopeSvc.Resolve(userID, roles)
 	if err != nil {
 		return nil, err
@@ -51,9 +84,15 @@ func (s *dashboardResumenService) GetResumen(userID uint, roles []string, fecha 
 	sedeIDs, empty := s.scopeSvc.ResolveEffectiveSedes(scope, regionalID, sedeID)
 	resp := newDashboardResumenResponse(fecha, scope, empty)
 	if empty || (scope != nil && scope.Empty) {
+		resumenesDashboard.Store(clave, resumenGuardado{hasta: time.Now().Add(resumenDashboardTTL), resp: resp})
 		return resp, nil
 	}
-	return s.fillDashboardResumen(resp, sedeIDs, scope, fecha)
+	resp, err = s.fillDashboardResumen(resp, sedeIDs, scope, fecha)
+	if err != nil {
+		return nil, err
+	}
+	resumenesDashboard.Store(clave, resumenGuardado{hasta: time.Now().Add(resumenDashboardTTL), resp: resp})
+	return resp, nil
 }
 
 func newDashboardResumenResponse(fecha string, scope *DashboardScope, empty bool) *dto.DashboardResumenResponse {
@@ -65,10 +104,10 @@ func newDashboardResumenResponse(fecha string, scope *DashboardScope, empty bool
 			RegionalIDs:     nil,
 			RegionalNombres: nil,
 		},
-		FichasSinSesion:     []dto.AsistenciaDashboardFichaSinSesion{},
-		PorSede:             []dto.DashboardSedeStats{},
-		PorJornada:          []dto.DashboardJornadaStats{},
-		PorRegional:         []dto.DashboardRegionalStats{},
+		FichasSinSesion:      []dto.AsistenciaDashboardFichaSinSesion{},
+		PorSede:              []dto.DashboardSedeStats{},
+		PorJornada:           []dto.DashboardJornadaStats{},
+		PorRegional:          []dto.DashboardRegionalStats{},
 		PorFicha:             []dto.AsistenciaDashboardPorFicha{},
 		UltimosDiasFormacion: []dto.DashboardDiaFormacionStats{},
 		JornadasActivas:      []string{},
@@ -97,17 +136,42 @@ func (s *dashboardResumenService) fillDashboardResumen(
 		return nil, err
 	}
 	pendientes, _ := countPendientesScoped(s.asistRepo, singleSede, sedeIDs, fecha)
-	esperados, errEsp := calcularDashboardEsperadosSedes(s.fichaRepo, s.aprendizRepo, sedeIDs, fecha, true)
-	if errEsp != nil {
-		return nil, errEsp
+	loc := utils.AppLocation()
+	diaPanel, errDia := time.ParseInLocation(time.DateOnly, fecha, loc)
+	if errDia != nil {
+		diaPanel = time.Now().In(loc)
 	}
-	formacionDia, errFormacion := calcularDashboardEsperadosSedes(s.fichaRepo, s.aprendizRepo, sedeIDs, fecha, false)
-	if errFormacion != nil {
-		return nil, errFormacion
+	lect, errLect := intentarLecturaDashboard(s.fichaRepo, s.aprendizRepo, sedeIDs, diaPanel.AddDate(0, 0, -89), diaPanel)
+	if errLect != nil {
+		return nil, errLect
+	}
+	var esperados, formacionDia *dashboardEsperadosCalc
+	if lect != nil {
+		esperados, err = lect.esperados(fecha, true)
+		if err != nil {
+			return nil, err
+		}
+		formacionDia, err = lect.esperados(fecha, false)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		esperados, err = calcularDashboardEsperadosSedes(s.fichaRepo, s.aprendizRepo, sedeIDs, fecha, true)
+		if err != nil {
+			return nil, err
+		}
+		formacionDia, err = calcularDashboardEsperadosSedes(s.fichaRepo, s.aprendizRepo, sedeIDs, fecha, false)
+		if err != nil {
+			return nil, err
+		}
 	}
 	porFichaActivas, totalEnFormacion := filtrarPorFichaEsperadas(porFichaRaw, esperados)
 	porFicha, _ := filtrarPorFichaEsperadas(porFichaRaw, formacionDia)
-	resolver := NewInstructorResponsableResolver(s.calendario)
+	cal := s.calendario
+	if lect != nil && lect.calendario != nil {
+		cal = lect.calendario
+	}
+	resolver := NewInstructorResponsableResolver(cal)
 	sinSesionDTO, errSin := buildFichasSinSesionEsperadasWithResolver(formacionDia, s.asistRepo, fecha, resolver)
 	if errSin != nil {
 		return nil, errSin
@@ -140,9 +204,22 @@ func (s *dashboardResumenService) fillDashboardResumen(
 	resp.PorSede, resp.PorJornada, resp.PorRegional = aggregateDashboardDimensions(porFicha, sinSesionDTO, s.catalogoRepo)
 	resp.Institucion = s.buildInstitucionStats(sedeIDs, scope)
 	resp.Riesgo = s.buildRiesgoStats(singleSede, sedeIDs, pendientes)
-	ultimosDias, errUltimos := buildUltimosDiasFormacion(s.asistRepo, s.fichaRepo, s.aprendizRepo, sedeIDs, fecha)
-	if errUltimos != nil {
-		return nil, errUltimos
+	var ultimosDias []dto.DashboardDiaFormacionStats
+	if lect != nil {
+		rapidos, okRapido, errUltimos := lect.historial(s.asistRepo, fecha)
+		if errUltimos != nil {
+			return nil, errUltimos
+		}
+		if okRapido {
+			ultimosDias = rapidos
+		}
+	}
+	if ultimosDias == nil {
+		var errUltimos error
+		ultimosDias, errUltimos = buildUltimosDiasFormacion(s.asistRepo, s.fichaRepo, s.aprendizRepo, sedeIDs, fecha)
+		if errUltimos != nil {
+			return nil, errUltimos
+		}
 	}
 	resp.UltimosDiasFormacion = ultimosDias
 
