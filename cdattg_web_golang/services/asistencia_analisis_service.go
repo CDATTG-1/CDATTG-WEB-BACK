@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sena/cdattg-web-golang/dto"
@@ -15,14 +14,7 @@ import (
 	"github.com/sena/cdattg-web-golang/utils"
 )
 
-type analisisGuardado struct {
-	hasta time.Time
-	resp  *dto.AsistenciaAnalisisResponse
-}
-
-var analisisCache sync.Map
-
-const analisisCacheTTL = 30 * time.Second
+const analisisCacheTTL = 3 * time.Minute
 
 func claveAnalisis(userID uint, roles []string, p AsistenciaAnalisisParams) string {
 	copiados := append([]string(nil), roles...)
@@ -161,18 +153,9 @@ func (s *asistenciaAnalisisService) resolverFichaIDs(busqueda string, sedeIDs []
 
 func (s *asistenciaAnalisisService) GetAnalisis(userID uint, roles []string, p AsistenciaAnalisisParams) (*dto.AsistenciaAnalisisResponse, error) {
 	clave := claveAnalisis(userID, roles, p)
-	if previa, ok := analisisCache.Load(clave); ok {
-		item := previa.(analisisGuardado)
-		if time.Now().Before(item.hasta) && item.resp != nil {
-			return item.resp, nil
-		}
-	}
-	resp, err := s.calcularAnalisis(userID, roles, p)
-	if err != nil {
-		return nil, err
-	}
-	analisisCache.Store(clave, analisisGuardado{hasta: time.Now().Add(analisisCacheTTL), resp: resp})
-	return resp, nil
+	return RecordarConsulta(clave, analisisCacheTTL, func() (*dto.AsistenciaAnalisisResponse, error) {
+		return s.calcularAnalisis(userID, roles, p)
+	})
 }
 
 func (s *asistenciaAnalisisService) calcularAnalisis(userID uint, roles []string, p AsistenciaAnalisisParams) (*dto.AsistenciaAnalisisResponse, error) {

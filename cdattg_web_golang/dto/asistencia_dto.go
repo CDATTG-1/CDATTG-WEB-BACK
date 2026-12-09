@@ -42,16 +42,17 @@ type AsistenciaObservacionesRequest struct {
 
 // AsistenciaResponse sesión de asistencia
 type AsistenciaResponse struct {
-	ID                 uint       `json:"id"`
-	InstructorFichaID  uint       `json:"instructor_ficha_id"`
-	FichaID            uint       `json:"ficha_id"`
-	FichaNumero        string     `json:"ficha_numero,omitempty"`
-	Fecha              time.Time  `json:"fecha"`
-	HoraInicio         *time.Time `json:"hora_inicio"`
-	HoraFin            *time.Time `json:"hora_fin"`
-	IsFinished         bool       `json:"is_finished"`
-	Observaciones      string     `json:"observaciones"`
-	CantidadAprendices int        `json:"cantidad_aprendices,omitempty"`
+	ID                 uint                         `json:"id"`
+	InstructorFichaID  uint                         `json:"instructor_ficha_id"`
+	FichaID            uint                         `json:"ficha_id"`
+	FichaNumero        string                       `json:"ficha_numero,omitempty"`
+	Fecha              time.Time                    `json:"fecha"`
+	HoraInicio         *time.Time                   `json:"hora_inicio"`
+	HoraFin            *time.Time                   `json:"hora_fin"`
+	IsFinished         bool                         `json:"is_finished"`
+	Observaciones      string                       `json:"observaciones"`
+	CantidadAprendices int                          `json:"cantidad_aprendices,omitempty"`
+	Aprendices         []AsistenciaAprendizResponse `json:"aprendices,omitempty"`
 }
 
 // AsistenciaAprendizRequest registrar ingreso

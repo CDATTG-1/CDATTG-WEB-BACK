@@ -45,7 +45,7 @@ type lecturaGuardada struct {
 
 var lecturasDashboard sync.Map
 
-const lecturaDashboardTTL = 15 * time.Second
+const lecturaDashboardTTL = 2 * time.Minute
 
 func claveLecturaDashboard(desde, hasta time.Time, sedeIDs []uint) string {
 	var b strings.Builder

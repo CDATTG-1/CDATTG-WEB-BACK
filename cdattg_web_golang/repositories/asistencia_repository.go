@@ -20,7 +20,7 @@ type resumenDiaGuardado struct {
 
 var resumenDiaCache sync.Map
 
-const resumenDiaTTL = 20 * time.Second
+const resumenDiaTTL = 2 * time.Minute
 
 func claveResumenDia(sedeID *uint, fecha string) string {
 	sede := "0"

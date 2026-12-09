@@ -104,6 +104,20 @@ func (r *asistenciaAprendizRepository) FindByAsistenciaID(asistenciaID uint) ([]
 	return list, nil
 }
 
+func (r *asistenciaAprendizRepository) FindByAsistenciaIDs(ids []uint) ([]models.AsistenciaAprendiz, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var list []models.AsistenciaAprendiz
+	err := r.db.Where("asistencia_id IN ?", ids).
+		Preload("Aprendiz").Preload(aaPreloadAprendizPersona).
+		Preload("InstructorRegistroIngreso").Preload(aaPreloadInstructorIngresoInstructor).Preload(aaPreloadInstructorIngresoInstructorPersona).
+		Preload("InstructorRegistroSalida").Preload(aaPreloadInstructorSalidaInstructor).Preload(aaPreloadInstructorSalidaInstructorPersona).
+		Preload("TiposObservacion").
+		Find(&list).Error
+	return list, err
+}
+
 func (r *asistenciaAprendizRepository) FindByAsistenciaIDAndAprendizID(asistenciaID, aprendizID uint) (*models.AsistenciaAprendiz, error) {
 	var m models.AsistenciaAprendiz
 	if err := r.db.Where("asistencia_id = ? AND aprendiz_ficha_id = ?", asistenciaID, aprendizID).First(&m).Error; err != nil {

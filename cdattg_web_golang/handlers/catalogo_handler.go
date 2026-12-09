@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/sena/cdattg-web-golang/dto"
@@ -19,7 +20,7 @@ func NewCatalogoHandler() *CatalogoHandler {
 }
 
 func (h *CatalogoHandler) GetSedes(c *gin.Context) {
-	list, err := h.repo.FindSedes()
+	list, err := services.RecordarConsulta("catalogo-sedes", 10*time.Minute, h.repo.FindSedes)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -81,7 +82,7 @@ func (h *CatalogoHandler) GetDiasFormacion(c *gin.Context) {
 }
 
 func (h *CatalogoHandler) GetRegionales(c *gin.Context) {
-	list, err := h.repo.FindRegionales()
+	list, err := services.RecordarConsulta("catalogo-regionales", 10*time.Minute, h.repo.FindRegionales)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sena/cdattg-web-golang/dto"
@@ -13,14 +12,7 @@ import (
 	"github.com/sena/cdattg-web-golang/utils"
 )
 
-type resumenGuardado struct {
-	hasta time.Time
-	resp  *dto.DashboardResumenResponse
-}
-
-var resumenesDashboard sync.Map
-
-const resumenDashboardTTL = 20 * time.Second
+const resumenDashboardTTL = 2 * time.Minute
 
 func claveResumenDashboard(userID uint, roles []string, fecha string, regionalID, sedeID *uint) string {
 	copiados := append([]string(nil), roles...)
@@ -71,12 +63,12 @@ func (s *dashboardResumenService) GetResumen(userID uint, roles []string, fecha 
 		fecha = time.Now().In(loc).Format(time.DateOnly)
 	}
 	clave := claveResumenDashboard(userID, roles, fecha, regionalID, sedeID)
-	if previa, ok := resumenesDashboard.Load(clave); ok {
-		item := previa.(resumenGuardado)
-		if time.Now().Before(item.hasta) && item.resp != nil {
-			return item.resp, nil
-		}
-	}
+	return RecordarConsulta(clave, resumenDashboardTTL, func() (*dto.DashboardResumenResponse, error) {
+		return s.armarResumen(userID, roles, fecha, regionalID, sedeID)
+	})
+}
+
+func (s *dashboardResumenService) armarResumen(userID uint, roles []string, fecha string, regionalID, sedeID *uint) (*dto.DashboardResumenResponse, error) {
 	scope, err := s.scopeSvc.Resolve(userID, roles)
 	if err != nil {
 		return nil, err
@@ -84,15 +76,9 @@ func (s *dashboardResumenService) GetResumen(userID uint, roles []string, fecha 
 	sedeIDs, empty := s.scopeSvc.ResolveEffectiveSedes(scope, regionalID, sedeID)
 	resp := newDashboardResumenResponse(fecha, scope, empty)
 	if empty || (scope != nil && scope.Empty) {
-		resumenesDashboard.Store(clave, resumenGuardado{hasta: time.Now().Add(resumenDashboardTTL), resp: resp})
 		return resp, nil
 	}
-	resp, err = s.fillDashboardResumen(resp, sedeIDs, scope, fecha)
-	if err != nil {
-		return nil, err
-	}
-	resumenesDashboard.Store(clave, resumenGuardado{hasta: time.Now().Add(resumenDashboardTTL), resp: resp})
-	return resp, nil
+	return s.fillDashboardResumen(resp, sedeIDs, scope, fecha)
 }
 
 func newDashboardResumenResponse(fecha string, scope *DashboardScope, empty bool) *dto.DashboardResumenResponse {

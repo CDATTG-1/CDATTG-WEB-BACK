@@ -112,6 +112,12 @@ func calcularDashboardEsperadosSedes(
 	}
 	esHoy := esFechaDashboardHoy(fecha, loc)
 
+	if lect, errLect := intentarLecturaDashboard(fichaRepo, aprendizRepo, sedeIDs, fechaConsulta, fechaConsulta); errLect != nil {
+		return nil, errLect
+	} else if lect != nil {
+		return lect.esperados(fecha, filtrarPorHorarioJornada)
+	}
+
 	var sedeID *uint
 	if len(sedeIDs) == 1 {
 		sedeID = &sedeIDs[0]

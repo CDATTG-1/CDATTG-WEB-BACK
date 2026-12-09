@@ -328,7 +328,37 @@ func (s *asistenciaService) ListByFichaIDAndFechas(fichaID uint, fechaInicio, fe
 	for i := range list {
 		resp[i] = *s.asistenciaToResponse(&list[i])
 	}
+	s.adjuntarAprendicesDeSesiones(resp, list)
 	return resp, nil
+}
+
+func (s *asistenciaService) adjuntarAprendicesDeSesiones(resp []dto.AsistenciaResponse, list []models.Asistencia) {
+	lote, ok := s.repoAA.(interface {
+		FindByAsistenciaIDs([]uint) ([]models.AsistenciaAprendiz, error)
+	})
+	if !ok || len(list) == 0 {
+		return
+	}
+	ids := make([]uint, len(list))
+	for i := range list {
+		ids[i] = list[i].ID
+	}
+	filas, err := lote.FindByAsistenciaIDs(ids)
+	if err != nil {
+		return
+	}
+	porSesion := make(map[uint][]dto.AsistenciaAprendizResponse)
+	for i := range filas {
+		item := s.aaToResponse(&filas[i])
+		porSesion[filas[i].AsistenciaID] = append(porSesion[filas[i].AsistenciaID], *item)
+	}
+	for i := range resp {
+		if aprendices, hay := porSesion[resp[i].ID]; hay {
+			resp[i].Aprendices = aprendices
+		} else {
+			resp[i].Aprendices = []dto.AsistenciaAprendizResponse{}
+		}
+	}
 }
 
 func (s *asistenciaService) Finalizar(id uint) (*dto.AsistenciaResponse, error) {
@@ -786,6 +816,17 @@ func (s *asistenciaService) ListAprendicesEnSesion(asistenciaID uint) ([]dto.Asi
 }
 
 func (s *asistenciaService) GetDashboard(sedeID *uint, fecha, tipoFormacion, jornada string) (*dto.AsistenciaDashboardResponse, error) {
+	sede := uint(0)
+	if sedeID != nil {
+		sede = *sedeID
+	}
+	clave := fmt.Sprintf("asist-dash|%d|%s|%s|%s", sede, fecha, tipoFormacion, jornada)
+	return RecordarConsulta(clave, 2*time.Minute, func() (*dto.AsistenciaDashboardResponse, error) {
+		return s.armarDashboard(sedeID, fecha, tipoFormacion, jornada)
+	})
+}
+
+func (s *asistenciaService) armarDashboard(sedeID *uint, fecha, tipoFormacion, jornada string) (*dto.AsistenciaDashboardResponse, error) {
 	tipoFiltro, errTipo := normalizeTipoFormacionFilter(tipoFormacion)
 	if errTipo != nil {
 		return nil, errTipo
@@ -935,6 +976,20 @@ func casoBienestarItemFromRow(row repositories.CasosBienestarRow) dto.CasoBienes
 }
 
 func (s *asistenciaService) GetCasosBienestar(sedeID *uint, dias, minFallas int, instructorLiderID *uint, tipoFormacion string) (*dto.CasosBienestarResponse, error) {
+	sede, inst := uint(0), uint(0)
+	if sedeID != nil {
+		sede = *sedeID
+	}
+	if instructorLiderID != nil {
+		inst = *instructorLiderID
+	}
+	clave := fmt.Sprintf("bienestar|%d|%d|%d|%d|%s", sede, inst, dias, minFallas, tipoFormacion)
+	return RecordarConsulta(clave, 2*time.Minute, func() (*dto.CasosBienestarResponse, error) {
+		return s.armarCasosBienestar(sedeID, dias, minFallas, instructorLiderID, tipoFormacion)
+	})
+}
+
+func (s *asistenciaService) armarCasosBienestar(sedeID *uint, dias, minFallas int, instructorLiderID *uint, tipoFormacion string) (*dto.CasosBienestarResponse, error) {
 	if minFallas <= 0 {
 		minFallas = 3
 	}
