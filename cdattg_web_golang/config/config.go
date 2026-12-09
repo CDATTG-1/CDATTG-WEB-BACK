@@ -18,6 +18,7 @@ type Config struct {
 	Negocio    NegocioConfig
 	Inventario InventarioConfig
 	SMTP       SMTPConfig
+	Brevo      BrevoConfig
 	Alertas    AlertasConfig
 	Sofia      SofiaConfig
 	Env        string
@@ -26,17 +27,28 @@ type Config struct {
 // SofiaConfig credenciales y ajustes para automatizar consultas en SofiaPlus (módulo Complementarios).
 // La contraseña NUNCA se versiona: se define en el .env local (ver .gitignore).
 type SofiaConfig struct {
-	LoginURL      string // URL de "INGRESO USUARIOS REGISTRADOS"
-	Usuario       string // número de documento del usuario institucional
-	TipoDocumento string // tipo de documento del login (ej. "Cédula de Ciudadanía")
-	Password      string // contraseña del usuario institucional (solo en .env local)
-	Rol           string // rol a seleccionar tras el login
-	Headless      bool   // false para VER el navegador mientras se prueba local
-	TimeoutSegundos int  // tiempo máximo por consulta
-	ChromePath    string // ruta a chrome.exe si no se autodetecta (opcional)
+	LoginURL        string // URL de "INGRESO USUARIOS REGISTRADOS"
+	Usuario         string // número de documento del usuario institucional
+	TipoDocumento   string // tipo de documento del login (ej. "Cédula de Ciudadanía")
+	Password        string // contraseña del usuario institucional (solo en .env local)
+	Rol             string // rol a seleccionar tras el login
+	Headless        bool   // false para VER el navegador mientras se prueba local
+	TimeoutSegundos int    // tiempo máximo por consulta
+	ChromePath      string // ruta a chrome.exe si no se autodetecta (opcional)
 	Diagnostico     bool   // guardar capturas + HTML de cada paso (para afinar selectores)
 	EncKey          string // clave para cifrar las credenciales SofiaPlus de cada operador (AES-GCM)
 	ScraperURL      string // URL del microservicio Python (Scrapling), ej. http://sofia-scraper:8090
+}
+
+// BrevoConfig envía el aviso de asistencia a los instructores.
+// La clave no se versiona: vive en el .env local.
+type BrevoConfig struct {
+	APIKey           string
+	FromEmail        string
+	FromName         string
+	Enabled          bool
+	SoloDocumento    string // si viene, el envío de prueba solo usa ese documento
+	EnlaceAsistencia string // acceso rápido a tomar asistencia
 }
 
 // SMTPConfig para envío de correos (alertas al coordinador).
@@ -52,7 +64,7 @@ type SMTPConfig struct {
 // AlertasConfig reglas para alertas de asistencia (fichas que no han iniciado toma de asistencia).
 type AlertasConfig struct {
 	MinutosDespuesInicioJornada int  // Alertar si pasaron estos minutos desde hora_inicio y no hay sesión (ej. 90 = 1h30)
-	Enabled                    bool // Si las alertas por correo están activas
+	Enabled                     bool // Si las alertas por correo están activas
 }
 
 // InventarioConfig según documentacion_inventario.md (umbrales, notificaciones)
@@ -64,13 +76,13 @@ type InventarioConfig struct {
 
 // NegocioConfig reglas de negocio configurables (según reglas_negocio.md)
 type NegocioConfig struct {
-	MaxFichasActivas              int  // Máximo de fichas activas por instructor (normativa, ej. 5)
-	ExperienciaMinimaAnios        int  // Años de experiencia mínimos para asignar (ej. 1)
-	HorasMaxSemana                int  // Horas máximas por semana por instructor (ej. 48)
-	ValidarCargaHoraria           bool // Si se valida la carga horaria semanal
-	ValidarEspecialidadInstructor bool // Si se exige que el instructor tenga la especialidad (red de conocimiento) del programa; por ahora desactivado, activar a futuro
-	IgnorarVigenciaFicha          bool // Si true, no filtra ni valida por fecha_inicio/fecha_fin de fichas_caracterizacion (datos desactualizados en BD)
-	RelaxarRestriccionAsistencia  bool // Modo transitorio: instructor asignado puede tomar asistencia sin restricción de día/horario (festivos y PARO sede se respetan)
+	MaxFichasActivas                 int  // Máximo de fichas activas por instructor (normativa, ej. 5)
+	ExperienciaMinimaAnios           int  // Años de experiencia mínimos para asignar (ej. 1)
+	HorasMaxSemana                   int  // Horas máximas por semana por instructor (ej. 48)
+	ValidarCargaHoraria              bool // Si se valida la carga horaria semanal
+	ValidarEspecialidadInstructor    bool // Si se exige que el instructor tenga la especialidad (red de conocimiento) del programa; por ahora desactivado, activar a futuro
+	IgnorarVigenciaFicha             bool // Si true, no filtra ni valida por fecha_inicio/fecha_fin de fichas_caracterizacion (datos desactualizados en BD)
+	RelaxarRestriccionAsistencia     bool // Modo transitorio: instructor asignado puede tomar asistencia sin restricción de día/horario (festivos y PARO sede se respetan)
 	RelaxarColisionHorarioInstructor bool // Modo transitorio: omitir validación de solapamiento día/horario entre fichas al programar instructores
 }
 
@@ -90,7 +102,7 @@ type ServerConfig struct {
 }
 
 type JWTConfig struct {
-	Secret         string
+	Secret          string
 	ExpirationHours int
 }
 
@@ -116,7 +128,7 @@ func LoadConfig() {
 			Host: getEnv("SERVER_HOST", "0.0.0.0"),
 		},
 		JWT: JWTConfig{
-			Secret:         getEnv("JWT_SECRET", "cdattg-web-golang-secret-key-change-in-production"),
+			Secret:          getEnv("JWT_SECRET", "cdattg-web-golang-secret-key-change-in-production"),
 			ExpirationHours: getEnvAsInt("JWT_EXPIRATION_HOURS", 24),
 		},
 		CORS: CORSConfig{
@@ -126,12 +138,12 @@ func LoadConfig() {
 			AllowCredentials: getEnvAsBool("CORS_ALLOW_CREDENTIALS", true),
 		},
 		Negocio: NegocioConfig{
-			MaxFichasActivas:              getEnvAsInt("NEGOCIO_MAX_FICHAS_ACTIVAS", 5),
-			ExperienciaMinimaAnios:        getEnvAsInt("NEGOCIO_EXPERIENCIA_MIN_ANIOS", 0),
-			HorasMaxSemana:                getEnvAsInt("NEGOCIO_HORAS_MAX_SEMANA", 48),
-			ValidarCargaHoraria:           getEnvAsBool("NEGOCIO_VALIDAR_CARGA_HORARIA", false),
-			ValidarEspecialidadInstructor: getEnvAsBool("NEGOCIO_VALIDAR_ESPECIALIDAD_INSTRUCTOR", false),
-			IgnorarVigenciaFicha:          getEnvAsBool("NEGOCIO_IGNORAR_VIGENCIA_FICHA", true),
+			MaxFichasActivas:                 getEnvAsInt("NEGOCIO_MAX_FICHAS_ACTIVAS", 5),
+			ExperienciaMinimaAnios:           getEnvAsInt("NEGOCIO_EXPERIENCIA_MIN_ANIOS", 0),
+			HorasMaxSemana:                   getEnvAsInt("NEGOCIO_HORAS_MAX_SEMANA", 48),
+			ValidarCargaHoraria:              getEnvAsBool("NEGOCIO_VALIDAR_CARGA_HORARIA", false),
+			ValidarEspecialidadInstructor:    getEnvAsBool("NEGOCIO_VALIDAR_ESPECIALIDAD_INSTRUCTOR", false),
+			IgnorarVigenciaFicha:             getEnvAsBool("NEGOCIO_IGNORAR_VIGENCIA_FICHA", true),
 			RelaxarRestriccionAsistencia:     getEnvAsBool("NEGOCIO_RELAXAR_RESTRICCION_ASISTENCIA", false),
 			RelaxarColisionHorarioInstructor: getEnvAsBool("NEGOCIO_RELAXAR_COLISION_HORARIO_INSTRUCTOR", false),
 		},
@@ -147,6 +159,14 @@ func LoadConfig() {
 			Password: getEnv("SMTP_PASSWORD", ""),
 			From:     getEnv("SMTP_FROM", "noreply@sena.local"),
 			Enabled:  getEnvAsBool("SMTP_ENABLED", false),
+		},
+		Brevo: BrevoConfig{
+			APIKey:           getEnv("BREVO_API_KEY", ""),
+			FromEmail:        getEnv("BREVO_FROM_EMAIL", ""),
+			FromName:         getEnv("BREVO_FROM_NAME", "CDATTG"),
+			Enabled:          avisoBrevoActivo(),
+			SoloDocumento:    getEnv("AVISO_ASISTENCIA_SOLO_DOCUMENTO", ""),
+			EnlaceAsistencia: getEnv("AVISO_ASISTENCIA_URL", "https://cdattg.vercel.app/asistencia/fichas"),
 		},
 		Alertas: AlertasConfig{
 			MinutosDespuesInicioJornada: getEnvAsInt("ALERTAS_MINUTOS_DESPUES_INICIO_JORNADA", 90),
@@ -215,6 +235,14 @@ func loadDatabaseConfig() DatabaseConfig {
 		cfg.SSLMode = "require"
 	}
 	return cfg
+}
+
+// avisoBrevoActivo exige el interruptor y la cuenta. Con solo la clave no sale ningún correo.
+func avisoBrevoActivo() bool {
+	if !getEnvAsBool("BREVO_ENABLED", false) {
+		return false
+	}
+	return strings.TrimSpace(os.Getenv("BREVO_API_KEY")) != "" && strings.TrimSpace(os.Getenv("BREVO_FROM_EMAIL")) != ""
 }
 
 func getEnv(key, defaultValue string) string {
