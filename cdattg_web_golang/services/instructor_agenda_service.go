@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sena/cdattg-web-golang/config"
+	"github.com/sena/cdattg-web-golang/database"
 	"github.com/sena/cdattg-web-golang/dto"
 	"github.com/sena/cdattg-web-golang/models"
 	"github.com/sena/cdattg-web-golang/repositories"
@@ -18,6 +19,10 @@ type InstructorAgendaService struct {
 	trasladoFechaRepo repositories.InstructorFichaTrasladoFechaRepository
 	instRepo          repositories.InstructorRepository
 	horarioSvc        *InstructorHorarioService
+	fichasLista       map[uint]*models.FichaCaracterizacion
+	diasPorFicha      map[uint][]models.InstructorFichaDias
+	trasladosPorFicha map[uint][]models.InstructorFichaTrasladoFecha
+	instructorListo   *models.Instructor
 }
 
 func NewInstructorAgendaService() *InstructorAgendaService {
@@ -53,6 +58,7 @@ func (s *InstructorAgendaService) AgendaInstructor(instructorID uint, desde, has
 	if err != nil {
 		return nil, err
 	}
+	s.precargarAgenda(instructorID, assignments, d0, d1)
 	var eventos []dto.InstructorAgendaEvent
 	for _, asg := range assignments {
 		evs, err := s.expandirAsignacion(asg, d0, d1, nil)
@@ -114,7 +120,15 @@ func (s *InstructorAgendaService) cargarContextoAgenda(
 	for _, id := range diaIDs {
 		ctx.diaSet[id] = true
 	}
-	if inst, err := s.instRepo.FindByID(asg.InstructorID); err == nil && inst != nil {
+	inst := s.instructorListo
+	var errInst error
+	if inst == nil || inst.ID != asg.InstructorID {
+		inst, errInst = s.instRepo.FindByID(asg.InstructorID)
+		if errInst == nil {
+			s.instructorListo = inst
+		}
+	}
+	if inst != nil {
 		if inst.Persona != nil {
 			ctx.instNombre = inst.Persona.GetFullName()
 			ctx.instDoc = inst.Persona.NumeroDocumento
@@ -165,16 +179,27 @@ func (s *InstructorAgendaService) expandirAsignacion(
 	desde, hasta time.Time,
 	fichaFilter *uint,
 ) ([]dto.InstructorAgendaEvent, error) {
-	ficha, err := s.fichaRepo.FindByID(asg.FichaID)
-	if err != nil || ficha == nil || !ficha.Status {
+	ficha := s.fichasLista[asg.FichaID]
+	var err error
+	if ficha == nil {
+		ficha, err = s.fichaRepo.FindByID(asg.FichaID)
+		if err != nil || ficha == nil || !ficha.Status {
+			return nil, nil
+		}
+	} else if !ficha.Status {
 		return nil, nil
 	}
 	if fichaFilter != nil && *fichaFilter != asg.FichaID {
 		return nil, nil
 	}
-	diasInst, err := s.instFichaDiasRepo.FindByInstructorAndFicha(asg.InstructorID, asg.FichaID)
-	if err != nil {
-		return nil, err
+	var diasInst []models.InstructorFichaDias
+	if s.diasPorFicha != nil {
+		diasInst = s.diasPorFicha[asg.FichaID]
+	} else {
+		diasInst, err = s.instFichaDiasRepo.FindByInstructorAndFicha(asg.InstructorID, asg.FichaID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	diaIDs := diaIDsProgramadosInstructor(diasInst)
 	if len(diaIDs) == 0 {
@@ -185,9 +210,62 @@ func (s *InstructorAgendaService) expandirAsignacion(
 		}
 	}
 	ctx := s.cargarContextoAgenda(asg, ficha, diaIDs)
-	traslados, err := s.trasladoFechaRepo.FindByFichaInRange(ficha.ID, desde, hasta)
-	if err != nil {
-		return nil, err
+	var traslados []models.InstructorFichaTrasladoFecha
+	if s.trasladosPorFicha != nil {
+		traslados = s.trasladosPorFicha[ficha.ID]
+	} else {
+		traslados, err = s.trasladoFechaRepo.FindByFichaInRange(ficha.ID, desde, hasta)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return s.eventosEnRango(ficha, asg, desde, hasta, ctx, traslados), nil
+}
+
+func (s *InstructorAgendaService) precargarAgenda(instructorID uint, assignments []models.InstructorFichaCaracterizacion, desde, hasta time.Time) {
+	db := database.GetDB()
+	if db == nil || len(assignments) == 0 {
+		return
+	}
+	ids := make([]uint, 0, len(assignments))
+	visto := make(map[uint]struct{})
+	for _, asg := range assignments {
+		if _, ya := visto[asg.FichaID]; ya {
+			continue
+		}
+		visto[asg.FichaID] = struct{}{}
+		ids = append(ids, asg.FichaID)
+	}
+	var fichas []models.FichaCaracterizacion
+	if err := db.Where("id IN ?", ids).
+		Preload("ProgramaFormacion").Preload("Sede").Preload("Jornada").
+		Preload("FichaDiasFormacion").Preload("Ambiente.Piso.Bloque").
+		Find(&fichas).Error; err != nil {
+		return
+	}
+	s.fichasLista = make(map[uint]*models.FichaCaracterizacion, len(fichas))
+	for i := range fichas {
+		s.fichasLista[fichas[i].ID] = &fichas[i]
+	}
+	var dias []models.InstructorFichaDias
+	if err := db.Where("instructor_id = ? AND ficha_id IN ?", instructorID, ids).Find(&dias).Error; err != nil {
+		s.fichasLista = nil
+		return
+	}
+	s.diasPorFicha = make(map[uint][]models.InstructorFichaDias)
+	for i := range dias {
+		s.diasPorFicha[dias[i].FichaID] = append(s.diasPorFicha[dias[i].FichaID], dias[i])
+	}
+	var traslados []models.InstructorFichaTrasladoFecha
+	if err := db.Where("ficha_id IN ?", ids).
+		Where("(fecha_origen BETWEEN ? AND ?) OR (fecha_destino BETWEEN ? AND ?)", desde, hasta, desde, hasta).
+		Find(&traslados).Error; err != nil {
+		s.fichasLista = nil
+		s.diasPorFicha = nil
+		return
+	}
+	s.trasladosPorFicha = make(map[uint][]models.InstructorFichaTrasladoFecha)
+	for i := range traslados {
+		s.trasladosPorFicha[traslados[i].FichaID] = append(s.trasladosPorFicha[traslados[i].FichaID], traslados[i])
+	}
 }

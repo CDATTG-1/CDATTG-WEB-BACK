@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sena/cdattg-web-golang/dto"
@@ -12,6 +14,49 @@ import (
 	"github.com/sena/cdattg-web-golang/repositories"
 	"github.com/sena/cdattg-web-golang/utils"
 )
+
+type analisisGuardado struct {
+	hasta time.Time
+	resp  *dto.AsistenciaAnalisisResponse
+}
+
+var analisisCache sync.Map
+
+const analisisCacheTTL = 30 * time.Second
+
+func claveAnalisis(userID uint, roles []string, p AsistenciaAnalisisParams) string {
+	copiados := append([]string(nil), roles...)
+	sort.Strings(copiados)
+	dia := 0
+	if p.DiaSemanaID != nil {
+		dia = *p.DiaSemanaID
+	}
+	apr := uint(0)
+	if p.AprendizID != nil {
+		apr = *p.AprendizID
+	}
+	regional, sede := uint(0), uint(0)
+	if p.RegionalID != nil {
+		regional = *p.RegionalID
+	}
+	if p.SedeID != nil {
+		sede = *p.SedeID
+	}
+	return strings.Join([]string{
+		strconv.FormatUint(uint64(userID), 10),
+		strings.Join(copiados, ","),
+		p.FechaDesde,
+		p.FechaHasta,
+		p.Jornada,
+		p.FichaBusqueda,
+		p.EstadoFicha,
+		p.TipoFormacion,
+		strconv.Itoa(dia),
+		strconv.FormatUint(uint64(apr), 10),
+		strconv.FormatUint(uint64(regional), 10),
+		strconv.FormatUint(uint64(sede), 10),
+	}, "|")
+}
 
 type AsistenciaAnalisisParams struct {
 	FechaDesde    string
@@ -115,6 +160,22 @@ func (s *asistenciaAnalisisService) resolverFichaIDs(busqueda string, sedeIDs []
 }
 
 func (s *asistenciaAnalisisService) GetAnalisis(userID uint, roles []string, p AsistenciaAnalisisParams) (*dto.AsistenciaAnalisisResponse, error) {
+	clave := claveAnalisis(userID, roles, p)
+	if previa, ok := analisisCache.Load(clave); ok {
+		item := previa.(analisisGuardado)
+		if time.Now().Before(item.hasta) && item.resp != nil {
+			return item.resp, nil
+		}
+	}
+	resp, err := s.calcularAnalisis(userID, roles, p)
+	if err != nil {
+		return nil, err
+	}
+	analisisCache.Store(clave, analisisGuardado{hasta: time.Now().Add(analisisCacheTTL), resp: resp})
+	return resp, nil
+}
+
+func (s *asistenciaAnalisisService) calcularAnalisis(userID uint, roles []string, p AsistenciaAnalisisParams) (*dto.AsistenciaAnalisisResponse, error) {
 	scope, err := s.scopeSvc.Resolve(userID, roles)
 	if err != nil {
 		return nil, err
@@ -583,6 +644,7 @@ func (s *asistenciaAnalisisService) buildCumplimiento(
 	}
 	fichas = filtrarFichasPorIDs(fichas, fichaIDs)
 	fichas = filtrarFichasPorTipoFormacion(fichas, filtros.TipoFormacion)
+	s.precargarCalendarioFichas(fichas, desde, hasta)
 
 	items := make([]dto.AnalisisCumplimientoFicha, 0, len(fichas))
 	for i := range fichas {
@@ -632,6 +694,23 @@ func (s *asistenciaAnalisisService) buildSemanaAnterior(
 	porDia := make([]dto.AnalisisDiaSemanaFila, 0, 7)
 	rankingRows := make([]dto.AnalisisDiaRanking, 0, 7)
 
+	if material, errMat := s.materialSemanaAnterior(desde, hasta, sedeIDs, jornada, fichaIDs, estadoFicha, tipoFormacion); errMat != nil {
+		return dto.AnalisisDiaSemanaSection{}, errMat
+	} else if material != nil {
+		for d := desde.In(loc); !d.After(endDay); d = d.AddDate(0, 0, 1) {
+			diaID := int(WeekdayToDiaFormacionID(d.Weekday()))
+			if diaSemanaID != nil && *diaSemanaID > 0 && diaID != *diaSemanaID {
+				continue
+			}
+			diaRes := s.diaDesdeMaterialSemana(material, d, jornada, tipoFormacion)
+			porDia = append(porDia, diaRes.filas...)
+			if diaRes.ranking != nil {
+				rankingRows = append(rankingRows, *diaRes.ranking)
+			}
+		}
+		return cerrarSemanaAnterior(desde, endDay, porDia, rankingRows), nil
+	}
+
 	for d := desde.In(loc); !d.After(endDay); d = d.AddDate(0, 0, 1) {
 		diaID := int(WeekdayToDiaFormacionID(d.Weekday()))
 		if diaSemanaID != nil && *diaSemanaID > 0 && diaID != *diaSemanaID {
@@ -647,6 +726,10 @@ func (s *asistenciaAnalisisService) buildSemanaAnterior(
 		}
 	}
 
+	return cerrarSemanaAnterior(desde, endDay, porDia, rankingRows), nil
+}
+
+func cerrarSemanaAnterior(desde, endDay time.Time, porDia []dto.AnalisisDiaSemanaFila, rankingRows []dto.AnalisisDiaRanking) dto.AnalisisDiaSemanaSection {
 	sort.Slice(porDia, func(i, j int) bool {
 		if porDia[i].Fecha != porDia[j].Fecha {
 			return porDia[i].Fecha < porDia[j].Fecha
@@ -659,11 +742,10 @@ func (s *asistenciaAnalisisService) buildSemanaAnterior(
 		}
 		return rankingRows[i].Pct > rankingRows[j].Pct
 	})
-
 	return dto.AnalisisDiaSemanaSection{
 		SemanaDesde:       desde.Format(time.DateOnly),
 		SemanaHasta:       endDay.Format(time.DateOnly),
 		PorDia:            porDia,
 		DiasMasAsistencia: rankingRows,
-	}, nil
+	}
 }

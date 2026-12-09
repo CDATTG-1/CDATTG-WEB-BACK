@@ -257,10 +257,6 @@ func (s *asistenciaAnalisisService) calcularCumplimientoDias(
 	sesiones map[string]struct{},
 ) cumplimientoDiasResult {
 	loc := utils.AppLocation()
-	_ = s.calendario.PrecargarSinFormacionFicha(f.ID, start, end)
-	if f.SedeID != nil && *f.SedeID > 0 {
-		_ = s.calendario.PrecargarSinFormacionSede(*f.SedeID, start, end)
-	}
 	out := cumplimientoDiasResult{detalle: make([]dto.AnalisisCumplimientoDia, 0)}
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
 		s.acumularDiaCumplimiento(f, d, loc, sesiones, &out)
@@ -361,6 +357,117 @@ func filasDesdeAggSemana(fechaStr string, diaID int, agg map[string]struct{ espe
 		vinieron += v.vinieron
 	}
 	return filas, esperados, vinieron
+}
+
+func (s *asistenciaAnalisisService) precargarCalendarioFichas(fichas []models.FichaCaracterizacion, desde, hasta time.Time) {
+	if len(fichas) == 0 {
+		return
+	}
+	fin := hasta.Add(-time.Second)
+	if fin.Before(desde) {
+		fin = desde
+	}
+	_ = s.calendario.PrecargarFestivosEnRango(desde, fin)
+	ids := make([]uint, 0, len(fichas))
+	sedes := make([]uint, 0)
+	vista := make(map[uint]struct{})
+	for i := range fichas {
+		ids = append(ids, fichas[i].ID)
+		if fichas[i].SedeID == nil || *fichas[i].SedeID == 0 {
+			continue
+		}
+		if _, ya := vista[*fichas[i].SedeID]; ya {
+			continue
+		}
+		vista[*fichas[i].SedeID] = struct{}{}
+		sedes = append(sedes, *fichas[i].SedeID)
+	}
+	_ = s.calendario.PrecargarSinFormacionSedes(sedes, desde, fin)
+	_ = s.calendario.PrecargarSinFormacionFichas(ids, desde, fin)
+}
+
+type materialSemana struct {
+	activas  bool
+	fichas   []models.FichaCaracterizacion
+	visibles map[uint]int
+	vinieron map[string]map[uint]int
+}
+
+func (s *asistenciaAnalisisService) materialSemanaAnterior(
+	desde, hasta time.Time,
+	sedeIDs []uint,
+	jornada string,
+	fichaIDs []uint,
+	estadoFicha, tipoFormacion string,
+) (*materialSemana, error) {
+	lector, ok := s.asistRepo.(vinieronRangoReader)
+	if !ok {
+		return nil, nil
+	}
+	activas := strings.EqualFold(strings.TrimSpace(estadoFicha), "activas") || strings.TrimSpace(estadoFicha) == ""
+	var fichas []models.FichaCaracterizacion
+	var err error
+	if activas {
+		origen, puede := s.fichaRepo.(fichaDesdeReader)
+		if !puede {
+			return nil, nil
+		}
+		fichas, err = origen.FindActivasDesde(desde, sedeIDUnica(sedeIDs))
+	} else {
+		fichas, err = s.fichaRepo.FindSolapandoRango(desde, hasta, sedeIDs, jornada, false, estadoFicha)
+	}
+	if err != nil {
+		return nil, err
+	}
+	fichas = filtrarFichasPorSedes(fichas, sedeIDs)
+	fichas = filtrarFichasPorIDs(fichas, fichaIDs)
+	fichas = filtrarFichasPorTipoFormacion(fichas, tipoFormacion)
+	s.precargarCalendarioFichas(fichas, desde, hasta)
+	ids := make([]uint, len(fichas))
+	for i := range fichas {
+		ids[i] = fichas[i].ID
+	}
+	visibles, err := s.aprendizRepo.CountVisiblesAsistenciaByFichaIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	vinieron, err := lector.VinieronPorFichaEntre(desde, hasta, sedeIDs)
+	if err != nil {
+		return nil, err
+	}
+	return &materialSemana{activas: activas, fichas: fichas, visibles: visibles, vinieron: vinieron}, nil
+}
+
+func (s *asistenciaAnalisisService) diaDesdeMaterialSemana(m *materialSemana, d time.Time, jornada, tipoFormacion string) semanaDiaResult {
+	diaID := int(WeekdayToDiaFormacionID(d.Weekday()))
+	fechaStr := d.Format(time.DateOnly)
+	delDia := make([]models.FichaCaracterizacion, 0)
+	for i := range m.fichas {
+		f := m.fichas[i]
+		if m.activas && (!fichaTieneDia(f, uint(diaID)) || !fichaVigenteElDia(f, d)) {
+			continue
+		}
+		delDia = append(delDia, f)
+	}
+	agg := agregarPorJornadaSemana(delDia, d, nil, repositories.AnalisisSesionFiltros{
+		Jornada:       jornada,
+		TipoFormacion: tipoFormacion,
+	}, s, m.visibles, m.vinieron[fechaStr])
+	filas, diaEsp, diaVin := filasDesdeAggSemana(fechaStr, diaID, agg)
+	if diaEsp == 0 {
+		return semanaDiaResult{filas: filas}
+	}
+	pctDia := math.Round(float64(diaVin)/float64(diaEsp)*1000) / 10
+	return semanaDiaResult{
+		filas: filas,
+		ranking: &dto.AnalisisDiaRanking{
+			Fecha:       fechaStr,
+			DiaSemanaID: diaID,
+			DiaSemana:   nombresDiaSemana[diaID],
+			Vinieron:    diaVin,
+			Pct:         pctDia,
+		},
+	}
 }
 
 func (s *asistenciaAnalisisService) procesarDiaSemanaAnterior(
