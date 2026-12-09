@@ -250,6 +250,14 @@ func patchAutoMigrateSofiaCredencial() error {
 	return nil
 }
 
+func patchFichaFechaInactivacion() error {
+	return execSchemaPatch(
+		"Esquema: columna fichas_caracterizacion.fecha_inactivacion verificada (solo inactivaciones nuevas)",
+		`ALTER TABLE fichas_caracterizacion
+		ADD COLUMN IF NOT EXISTS fecha_inactivacion DATE`,
+	)
+}
+
 func patchFichaStatusManual() error {
 	return execSchemaPatch(
 		"Esquema: columna fichas_caracterizacion.status_manual verificada (nulo = automático por fechas)",
@@ -298,6 +306,7 @@ func EnsureSchemaPatches() error {
 		patchFichaNombreYProgramaOpcional,
 		patchAutoMigrateSofiaCredencial,
 		patchFichaStatusManual,
+		patchFichaFechaInactivacion,
 		patchAutoMigrateCarnetSolicitud,
 		patchAutoMigrateConfiguracionCarnet,
 		patchAutoMigrateCarnetPerdida,

@@ -34,17 +34,19 @@ type FichaCaracterizacion struct {
 	Status               bool       `gorm:"default:true" json:"status"`
 	// StatusManual override manual del administrador: true/false fuerza el estado;
 	// nulo significa que el estado se deriva automáticamente de fecha_inicio/fecha_fin.
-	StatusManual         *bool      `gorm:"column:status_manual" json:"status_manual"`
-	
+	StatusManual *bool `gorm:"column:status_manual" json:"status_manual"`
+	// FechaInactivacion es el día en que se apagó a mano. Solo se llena desde este ajuste en adelante.
+	FechaInactivacion *time.Time `gorm:"column:fecha_inactivacion;type:date" json:"fecha_inactivacion,omitempty"`
+
 	// Relaciones
-	ProgramaFormacion   *ProgramaFormacion   `gorm:"foreignKey:ProgramaFormacionID" json:"programa_formacion,omitempty"`
-	Instructor          *Instructor          `gorm:"foreignKey:InstructorID" json:"instructor,omitempty"`
-	Ambiente            *Ambiente            `gorm:"foreignKey:AmbienteID" json:"ambiente,omitempty"`
-	ModalidadFormacion  *ModalidadFormacion  `gorm:"foreignKey:ModalidadFormacionID" json:"modalidad_formacion,omitempty"`
-	Sede                *Sede                `gorm:"foreignKey:SedeID" json:"sede,omitempty"`
-	Jornada             *Jornada             `gorm:"foreignKey:JornadaID" json:"jornada,omitempty"`
-	FichaDiasFormacion  []FichaDiasFormacion `gorm:"foreignKey:FichaID" json:"ficha_dias_formacion,omitempty"`
-	Aprendices         []Aprendiz                   `gorm:"foreignKey:FichaCaracterizacionID" json:"aprendices,omitempty"`
+	ProgramaFormacion  *ProgramaFormacion               `gorm:"foreignKey:ProgramaFormacionID" json:"programa_formacion,omitempty"`
+	Instructor         *Instructor                      `gorm:"foreignKey:InstructorID" json:"instructor,omitempty"`
+	Ambiente           *Ambiente                        `gorm:"foreignKey:AmbienteID" json:"ambiente,omitempty"`
+	ModalidadFormacion *ModalidadFormacion              `gorm:"foreignKey:ModalidadFormacionID" json:"modalidad_formacion,omitempty"`
+	Sede               *Sede                            `gorm:"foreignKey:SedeID" json:"sede,omitempty"`
+	Jornada            *Jornada                         `gorm:"foreignKey:JornadaID" json:"jornada,omitempty"`
+	FichaDiasFormacion []FichaDiasFormacion             `gorm:"foreignKey:FichaID" json:"ficha_dias_formacion,omitempty"`
+	Aprendices         []Aprendiz                       `gorm:"foreignKey:FichaCaracterizacionID" json:"aprendices,omitempty"`
 	InstructorFichas   []InstructorFichaCaracterizacion `gorm:"foreignKey:FichaID" json:"instructor_fichas,omitempty"`
 }
 

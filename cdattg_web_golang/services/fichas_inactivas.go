@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/sena/cdattg-web-golang/database"
-	"github.com/xuri/excelize/v2"
 )
 
 const fraseBorrarFichas = "ELIMINAR"
@@ -37,18 +36,21 @@ const fromFichaInactiva = `
 
 // FichaInactiva es una ficha apagada, con los datos que se muestran y se guardan.
 type FichaInactiva struct {
-	ID          uint   `json:"id"`
-	Ficha       string `json:"ficha"`
-	Nombre      string `json:"nombre"`
-	Tipo        string `json:"tipo"`
-	Programa    string `json:"programa"`
-	Sede        string `json:"sede"`
-	Jornada     string `json:"jornada"`
-	Instructor  string `json:"instructor"`
-	FechaInicio string `json:"fecha_inicio"`
-	FechaFin    string `json:"fecha_fin"`
-	Origen      string `json:"origen"`
-	TotalHoras  string `json:"total_horas"`
+	ID                uint   `json:"id"`
+	Ficha             string `json:"ficha"`
+	Nombre            string `json:"nombre"`
+	Tipo              string `json:"tipo"`
+	Programa          string `json:"programa"`
+	Sede              string `json:"sede"`
+	Jornada           string `json:"jornada"`
+	Instructor        string `json:"instructor"`
+	FechaInicio       string `json:"fecha_inicio"`
+	FechaFin          string `json:"fecha_fin"`
+	Origen            string `json:"origen"`
+	TotalHoras        string `json:"total_horas"`
+	SedeID            uint   `json:"sede_id"`
+	Registrada        string `json:"registrada"`
+	FechaInactivacion string `json:"fecha_inactivacion"`
 }
 
 type BorrarFichasInactivasRequest struct {
@@ -77,7 +79,10 @@ const selectFichaInactiva = `
 	       COALESCE(to_char(fc.fecha_inicio, 'YYYY-MM-DD'), '') AS fecha_inicio,
 	       COALESCE(to_char(fc.fecha_fin, 'YYYY-MM-DD'), '') AS fecha_fin,
 	       CASE WHEN fc.status_manual IS NOT NULL THEN 'Manual' ELSE 'Por fecha' END AS origen,
-	       COALESCE(fc.total_horas::text, '') AS total_horas
+	       COALESCE(fc.total_horas::text, '') AS total_horas,
+	       COALESCE(fc.sede_id, 0) AS sede_id,
+	       COALESCE(to_char(fc.created_at AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD'), '') AS registrada,
+	       COALESCE(to_char(fc.fecha_inactivacion, 'YYYY-MM-DD'), '') AS fecha_inactivacion
 	` + fromFichaInactiva + `
 	ORDER BY fc.ficha`
 
@@ -94,13 +99,33 @@ func ListarFichasInactivas() ([]FichaInactiva, error) {
 	return rows, nil
 }
 
-// ZipFichasInactivas arma el ZIP con el Excel de esas fichas.
+// ZipFichasInactivas arma el ZIP con una hoja por ficha y sus registros.
 func ZipFichasInactivas() ([]byte, error) {
 	rows, err := ListarFichasInactivas()
 	if err != nil {
 		return nil, err
 	}
-	return zipDeFichasInactivas(rows)
+	ids := make([]uint, len(rows))
+	for i := range rows {
+		ids[i] = rows[i].ID
+	}
+	aprendices, err := listarAprendicesRespaldo(ids)
+	if err != nil {
+		return nil, err
+	}
+	asistencias, err := listarAsistenciasRespaldo(ids)
+	if err != nil {
+		return nil, err
+	}
+	dias, err := listarDiasRespaldo(ids)
+	if err != nil {
+		return nil, err
+	}
+	pausas, err := listarPausasFormacion(rows)
+	if err != nil {
+		return nil, err
+	}
+	return zipDeFichasInactivas(rows, aprendices, asistencias, dias, pausas, fechaCalendario(time.Now()))
 }
 
 func validarBorrarFichasInactivas(req BorrarFichasInactivasRequest) error {
@@ -128,44 +153,8 @@ func BorrarFichasInactivas(req BorrarFichasInactivasRequest) (*BorrarFichasInact
 	return &BorrarFichasInactivasResponse{Eliminadas: res.RowsAffected}, nil
 }
 
-var cabeceraExcelFichas = []string{
-	"ficha", "nombre", "tipo", "programa", "sede", "jornada",
-	"instructor", "fecha_inicio", "fecha_fin", "origen", "total_horas",
-}
-
-func filaExcelFicha(f FichaInactiva) []string {
-	return []string{
-		f.Ficha, f.Nombre, f.Tipo, f.Programa, f.Sede, f.Jornada,
-		f.Instructor, f.FechaInicio, f.FechaFin, f.Origen, f.TotalHoras,
-	}
-}
-
-func excelDeFichasInactivas(rows []FichaInactiva) ([]byte, error) {
-	f := excelize.NewFile()
-	defer func() { _ = f.Close() }()
-	hoja := "Fichas inactivas"
-	nombre := f.GetSheetName(0)
-	_ = f.SetSheetName(nombre, hoja)
-	for c, titulo := range cabeceraExcelFichas {
-		celda, _ := excelize.CoordinatesToCellName(c+1, 1)
-		_ = f.SetCellValue(hoja, celda, titulo)
-	}
-	for i := range rows {
-		vals := filaExcelFicha(rows[i])
-		for c, v := range vals {
-			celda, _ := excelize.CoordinatesToCellName(c+1, i+2)
-			_ = f.SetCellValue(hoja, celda, v)
-		}
-	}
-	buf, err := f.WriteToBuffer()
-	if err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func zipDeFichasInactivas(rows []FichaInactiva) ([]byte, error) {
-	xlsx, err := excelDeFichasInactivas(rows)
+func zipDeFichasInactivas(rows []FichaInactiva, aprendices []aprendizRespaldo, asistencias []asistenciaRespaldo, dias []diaFichaRespaldo, pausas []pausaFormacion, hoy time.Time) ([]byte, error) {
+	xlsx, err := excelDeFichasInactivas(rows, aprendices, asistencias, dias, pausas, hoy)
 	if err != nil {
 		return nil, err
 	}

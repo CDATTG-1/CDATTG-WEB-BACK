@@ -15,10 +15,10 @@ import (
 )
 
 const (
-	msgFichaNoEncontrada           = "ficha no encontrada"
-	errFmtSyncInstructorLider      = "error al sincronizar instructor líder: %w"
-	msgInstructorLiderObligatorio  = "debe asignar un instructor líder a la ficha"
-	ambientePorDefinir             = "POR DEFINIR"
+	msgFichaNoEncontrada          = "ficha no encontrada"
+	errFmtSyncInstructorLider     = "error al sincronizar instructor líder: %w"
+	msgInstructorLiderObligatorio = "debe asignar un instructor líder a la ficha"
+	ambientePorDefinir            = "POR DEFINIR"
 )
 
 type FichaService interface {
@@ -173,6 +173,18 @@ func tipoFormacionEfectivo(v string) string {
 	return t
 }
 
+// marcarFechaInactivacion guarda el día solo cuando pasa a inactiva a mano.
+// Si ya estaba inactiva, no toca la fecha: las fichas viejas siguen sin ese dato.
+func marcarFechaInactivacion(f *models.FichaCaracterizacion, antes, nuevo *bool) {
+	pasaAInactiva := nuevo != nil && !*nuevo
+	yaInactiva := antes != nil && !*antes
+	if !pasaAInactiva || yaInactiva || f.FechaInactivacion != nil {
+		return
+	}
+	dia := fechaCalendario(time.Now())
+	f.FechaInactivacion = &dia
+}
+
 // calcularEstadoFicha deriva el estado efectivo: si hay override manual (status_manual) se respeta;
 // si no, se calcula automáticamente por vigencia (sin fechas → activa, fecha_fin pasada o fecha_inicio
 // futura → inactiva). Compara por día calendario para igualar la regla ::date del repositorio.
@@ -323,6 +335,7 @@ func (s *fichaService) buildNewFichaFromRequest(req dto.FichaCaracterizacionRequ
 		return models.FichaCaracterizacion{}, errors.New(msgInstructorLiderObligatorio)
 	}
 	f := s.fichaRequestToModel(req)
+	marcarFechaInactivacion(&f, nil, req.StatusManual)
 	f.StatusManual = req.StatusManual
 	f.Status = calcularEstadoFicha(&f, time.Now())
 	return f, nil
@@ -406,6 +419,7 @@ func (s *fichaService) Update(id uint, req dto.FichaCaracterizacionRequest) (*dt
 	f.FichaDiasFormacion = nil
 	f.TotalHoras = req.TotalHoras
 	if req.StatusManual != nil || req.Status != nil {
+		marcarFechaInactivacion(f, f.StatusManual, req.StatusManual)
 		f.StatusManual = req.StatusManual
 	}
 	// El estado efectivo siempre se recalcula: respeta el override manual o las fechas de vigencia.
@@ -551,19 +565,19 @@ func (s *fichaService) DesasignarInstructor(fichaID, instructorID uint) error {
 }
 
 type trasladoAuditDetalle struct {
-	Modo                string    `json:"modo"`
-	FichaID             uint      `json:"ficha_id"`
-	InstructorOrigenID  uint      `json:"instructor_origen_id"`
-	InstructorDestinoID uint      `json:"instructor_destino_id"`
-	DiaOrigenID         uint      `json:"dia_origen_id"`
-	DiaDestinoID        uint      `json:"dia_destino_id"`
+	Modo                string                 `json:"modo"`
+	FichaID             uint                   `json:"ficha_id"`
+	InstructorOrigenID  uint                   `json:"instructor_origen_id"`
+	InstructorDestinoID uint                   `json:"instructor_destino_id"`
+	DiaOrigenID         uint                   `json:"dia_origen_id"`
+	DiaDestinoID        uint                   `json:"dia_destino_id"`
 	ParesFechas         []dto.TrasladoParFecha `json:"pares_fechas,omitempty"`
-	DiasOrigenAntes     []uint    `json:"dias_origen_antes"`
-	DiasOrigenDespues   []uint    `json:"dias_origen_despues"`
-	DiasDestinoAntes    []uint    `json:"dias_destino_antes"`
-	DiasDestinoDespues  []uint    `json:"dias_destino_despues"`
-	Motivo              string    `json:"motivo"`
-	FechaAccion         time.Time `json:"fecha_accion"`
+	DiasOrigenAntes     []uint                 `json:"dias_origen_antes"`
+	DiasOrigenDespues   []uint                 `json:"dias_origen_despues"`
+	DiasDestinoAntes    []uint                 `json:"dias_destino_antes"`
+	DiasDestinoDespues  []uint                 `json:"dias_destino_despues"`
+	Motivo              string                 `json:"motivo"`
+	FechaAccion         time.Time              `json:"fecha_accion"`
 }
 
 func (s *fichaService) TrasladarDiaInstructor(fichaID, actorUserID uint, req dto.TrasladarDiaRequest) error {
