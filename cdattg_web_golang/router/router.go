@@ -311,6 +311,7 @@ func SetupRouter() *gin.Engine {
 				administracion.PUT(routeConfiguracionAsistencia, configAsistenciaHandler.Update)
 
 				administracion.GET(routeAlmacenamiento, almacenamientoHandler.Get)
+				administracion.GET(routeAlmacenamiento+"/fichas-inactivadas", almacenamientoHandler.FichasInactivadas)
 			}
 
 			// Gestión de permisos y roles (ASIGNAR PERMISOS o SUPER ADMIN para roles)

@@ -34,6 +34,40 @@ func NewAlmacenamientoHandler() *AlmacenamientoHandler {
 	return &AlmacenamientoHandler{}
 }
 
+type fichaInactivada struct {
+	ID       uint   `json:"id"`
+	Ficha    string `json:"ficha"`
+	Nombre   string `json:"nombre"`
+	Programa string `json:"programa"`
+	Sede     string `json:"sede"`
+}
+
+// FichasInactivadas lista solo las fichas que se inactivaron a mano.
+func (h *AlmacenamientoHandler) FichasInactivadas(c *gin.Context) {
+	var rows []fichaInactivada
+	err := database.GetDB().Raw(`
+		SELECT fc.id,
+		       fc.ficha,
+		       COALESCE(NULLIF(BTRIM(fc.nombre), ''), '') AS nombre,
+		       COALESCE(pf.nombre, '') AS programa,
+		       COALESCE(s.nombre, '') AS sede
+		FROM fichas_caracterizacion fc
+		LEFT JOIN programas_formacion pf ON pf.id = fc.programa_formacion_id AND pf.deleted_at IS NULL
+		LEFT JOIN sedes s ON s.id = fc.sede_id AND s.deleted_at IS NULL
+		WHERE fc.deleted_at IS NULL
+		  AND fc.status_manual = false
+		ORDER BY fc.ficha
+	`).Scan(&rows).Error
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "No se pudieron leer las fichas inactivadas"})
+		return
+	}
+	if rows == nil {
+		rows = []fichaInactivada{}
+	}
+	c.JSON(http.StatusOK, gin.H{"data": rows, "total": len(rows)})
+}
+
 // Get devuelve lo que Supabase asigna y lo consumido ahora mismo.
 func (h *AlmacenamientoHandler) Get(c *gin.Context) {
 	recursos := make([]almacenamientoRecurso, 0, 3)
