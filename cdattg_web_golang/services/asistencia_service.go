@@ -1075,6 +1075,25 @@ func (s *asistenciaService) GetAlertasConsecutivas(
 	instructorLiderID *uint,
 	tipoFormacion string,
 ) (*dto.AlertasConsecutivasResponse, error) {
+	sede, inst := uint(0), uint(0)
+	if sedeID != nil {
+		sede = *sedeID
+	}
+	if instructorLiderID != nil {
+		inst = *instructorLiderID
+	}
+	clave := fmt.Sprintf("alertas|%d|%d|%d|%s", sede, inst, dias, tipoFormacion)
+	return RecordarConsulta(clave, 15*time.Minute, func() (*dto.AlertasConsecutivasResponse, error) {
+		return s.armarAlertasConsecutivas(sedeID, dias, instructorLiderID, tipoFormacion)
+	})
+}
+
+func (s *asistenciaService) armarAlertasConsecutivas(
+	sedeID *uint,
+	dias int,
+	instructorLiderID *uint,
+	tipoFormacion string,
+) (*dto.AlertasConsecutivasResponse, error) {
 	tipoFiltro, errTipo := normalizeTipoFormacionFilter(tipoFormacion)
 	if errTipo != nil {
 		return nil, errTipo

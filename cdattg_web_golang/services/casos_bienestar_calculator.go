@@ -67,6 +67,9 @@ func (c *CasosBienestarCalculator) filtrarSesionesValidas(
 	if err := c.precargarCalendario(desde, hasta, sedeIDsFromSesionesCasos(sesiones)); err != nil {
 		return nil, err
 	}
+	if lote, ok := c.loteSesiones(sesiones, desde, hasta); ok {
+		return filtrarSesionesConLote(c.calendario, sesiones, lote), nil
+	}
 	var validas []repositories.SesionCasosBienestarRaw
 	for _, s := range sesiones {
 		if c.calendario.EsSesionFormacionValida(s.FichaID, s.InstructorID, s.Fecha) {
