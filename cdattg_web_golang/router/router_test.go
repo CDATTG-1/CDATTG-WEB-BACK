@@ -71,3 +71,39 @@ func TestRouterRutasAPIExisten(t *testing.T) {
 		t.Errorf("GET %s sin token: got status %d, want 401", testPathAuthMe, w.Code)
 	}
 }
+
+func TestRutasLmsRequierenAutenticacion(t *testing.T) {
+	r := SetupRouter()
+	tests := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/lms/aulas"},
+		{http.MethodGet, "/api/lms/aulas/10"},
+		{http.MethodGet, "/api/lms/aulas/10/actividades/20"},
+		{http.MethodPost, "/api/lms/aulas/10/actividades"},
+		{http.MethodPut, "/api/lms/aulas/10/actividades/20"},
+		{http.MethodDelete, "/api/lms/aulas/10/actividades/20"},
+		{http.MethodPost, "/api/lms/aulas/10/actividades/20/entregas"},
+		{http.MethodPost, "/api/lms/aulas/10/actividades/20/entregas/deshacer"},
+		{http.MethodPut, "/api/lms/aulas/10/actividades/20/entregas/30/nota"},
+		{http.MethodGet, "/api/lms/aulas/10/actividades/20/archivos/40"},
+		{http.MethodGet, "/api/lms/aulas/10/actividades/20/entregas/30/archivos/40"},
+		{http.MethodGet, "/api/lms/aulas/10/calificaciones"},
+		{http.MethodGet, "/api/lms/auditoria/personas"},
+		{http.MethodGet, "/api/lms/auditoria/fichas/10/personas"},
+		{http.MethodGet, "/api/lms/auditoria/personas/20"},
+		{http.MethodGet, "/api/lms/auditoria/personas/20/tipos/TECNICO"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			r.ServeHTTP(w, req)
+			if w.Code != http.StatusUnauthorized {
+				t.Errorf("status: got %d, want %d; body: %s", w.Code, http.StatusUnauthorized, w.Body.String())
+			}
+		})
+	}
+}
