@@ -8,6 +8,7 @@ import (
 	"github.com/sena/cdattg-web-golang/database"
 	"github.com/sena/cdattg-web-golang/database/seeders"
 	"github.com/sena/cdattg-web-golang/router"
+	"github.com/sena/cdattg-web-golang/services"
 	"github.com/sena/cdattg-web-golang/utils"
 )
 
@@ -50,6 +51,8 @@ func main() {
 	if _, err := authz.GetEnforcer(database.GetDB()); err != nil {
 		log.Fatal("Error inicializando Casbin:", err)
 	}
+
+	services.IniciarRelojInformeSemanal()
 
 	// Configurar router
 	r := router.SetupRouter()

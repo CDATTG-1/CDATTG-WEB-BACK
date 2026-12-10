@@ -49,11 +49,26 @@ type AdjuntoCorreo struct {
 }
 
 // EnviarCorreoHTML manda un solo correo. El destinatario va en to.
+// No sale si el aviso a instructores está apagado.
 func EnviarCorreoHTML(to, subject, html string, adjuntos ...AdjuntoCorreo) error {
 	cfg := config.AppConfig.Brevo
 	if !cfg.Enabled || strings.TrimSpace(cfg.APIKey) == "" {
 		return fmt.Errorf("el correo no está configurado")
 	}
+	return entregarCorreo(cfg, to, subject, html, adjuntos)
+}
+
+// EnviarCorreoInforme manda el informe semanal cuando ya hay remitente y clave.
+// No enciende el aviso masivo a instructores.
+func EnviarCorreoInforme(to, subject, html string, adjuntos ...AdjuntoCorreo) error {
+	cfg := config.AppConfig.Brevo
+	if strings.TrimSpace(cfg.APIKey) == "" || strings.TrimSpace(cfg.FromEmail) == "" {
+		return fmt.Errorf("el correo no está configurado")
+	}
+	return entregarCorreo(cfg, to, subject, html, adjuntos)
+}
+
+func entregarCorreo(cfg config.BrevoConfig, to, subject, html string, adjuntos []AdjuntoCorreo) error {
 	destino := strings.TrimSpace(to)
 	remitente := strings.TrimSpace(cfg.FromEmail)
 	if destino == "" {

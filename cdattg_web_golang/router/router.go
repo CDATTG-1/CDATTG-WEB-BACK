@@ -84,6 +84,7 @@ func SetupRouter() *gin.Engine {
 	adminHandler := handlers.NewAdminHandler()
 	permisosHandler := handlers.NewPermisosHandler()
 	statsHandler := handlers.NewStatsHandler()
+	informeSemanalHandler := handlers.NewInformeSemanalHandler()
 	ambienteHandler := handlers.NewAmbienteHandler()
 	sedeInfraHandler := handlers.NewSedeHandler()
 	pisoInfraHandler := handlers.NewPisoHandler()
@@ -351,6 +352,15 @@ func SetupRouter() *gin.Engine {
 				stats.GET("/asistencia-analisis/explorar-fichas", statsHandler.GetAsistenciaAnalisisExplorarFichas)
 				stats.GET("/asistencia-analisis/aprendices-ficha", statsHandler.GetAsistenciaAnalisisAprendicesFicha)
 				stats.GET("/asistencia-analisis/registros-aprendiz", statsHandler.GetAsistenciaAnalisisRegistrosAprendiz)
+			}
+
+			informe := protected.Group("/asistencia/informe-semanal")
+			informe.Use(middleware.RequireDashboardStats())
+			{
+				informe.GET("", informeSemanalHandler.Get)
+				informe.POST("/correos", informeSemanalHandler.CrearCorreo)
+				informe.PUT("/correos/:id", informeSemanalHandler.ActualizarCorreo)
+				informe.DELETE("/correos/:id", informeSemanalHandler.EliminarCorreo)
 			}
 
 			elecciones := protected.Group("/elecciones")

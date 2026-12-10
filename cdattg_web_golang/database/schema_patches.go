@@ -315,6 +315,7 @@ func EnsureSchemaPatches() error {
 		patchPersonaIngresoSalidaCancelado,
 		patchPersonaAceptaTerminos,
 		patchAutoMigratePersonalRol,
+		patchAutoMigrateInformeSemanal,
 	}
 	for _, patch := range patches {
 		if err := patch(); err != nil {
