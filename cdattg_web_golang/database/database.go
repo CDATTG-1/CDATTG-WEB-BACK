@@ -15,12 +15,12 @@ var DB *gorm.DB
 
 func Initialize() error {
 	dsn := config.GetDSN()
-	
+
 	var err error
 	DB, err = gorm.Open(postgres.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Info),
 	})
-	
+
 	if err != nil {
 		return err
 	}
@@ -56,17 +56,17 @@ func Migrate() error {
 	err := DB.AutoMigrate(
 		// Autenticación (roles/permisos solo en Casbin)
 		&models.User{},
-		
+
 		// Ubicaciones geográficas
 		&models.Pais{},
 		&models.Departamento{},
 		&models.Municipio{},
-		
+
 		// Personas
 		&models.Persona{},
 		&models.PersonaImportLog{},
 		&models.InstructorImportLog{},
-		
+
 		// Infraestructura
 		&models.Regional{},
 		&models.Sede{},
@@ -74,7 +74,7 @@ func Migrate() error {
 		&models.Piso{},
 		&models.Ambiente{},
 		&models.CentroFormacion{},
-		
+
 		// Formación
 		&models.TipoPrograma{},
 		&models.NivelFormacion{},
@@ -83,7 +83,7 @@ func Migrate() error {
 		&models.ProgramaFormacion{},
 		&models.RedConocimiento{},
 		&models.FichaCaracterizacion{},
-		
+
 		// Personas del sistema
 		&models.Instructor{},
 		&models.Aprendiz{},
@@ -91,19 +91,19 @@ func Migrate() error {
 		&models.PersonalAdministrativo{},
 		&models.Contratista{},
 		&models.PersonalRolImportLog{},
-		
+
 		// Competencias
 		&models.Competencia{},
 		&models.ResultadosAprendizaje{},
 		&models.CompetenciaPrograma{},
 		&models.ResultadosCompetencia{},
-		
+
 		// Guías
 		&models.GuiasAprendizaje{},
 		&models.GuiaAprendizajeRap{},
 		&models.EvidenciaGuiaAprendizaje{},
 		&models.GuiasResultados{},
-		
+
 		// Días de formación
 		&models.DiasFormacion{},
 		&models.FichaDiasFormacion{},
@@ -112,24 +112,24 @@ func Migrate() error {
 		&models.DiaFestivo{},
 		&models.DiaSinFormacionSede{},
 		&models.DiaSinFormacionFicha{},
-		
+
 		// Asignaciones
 		&models.AsignacionInstructor{},
 		&models.AsignacionInstructorLog{},
 		&models.InstructorFichaCaracterizacion{},
-		
+
 		// Asistencias
 		&models.Asistencia{},
 		&models.AsistenciaAprendiz{},
 		&models.TipoObservacionAsistencia{},
 		&models.Evidencia{},
 		&models.AlertaAsistenciaLog{},
-		
+
 		// Entrada/Salida
 		&models.EntradaSalida{},
 		&models.PersonaIngresoSalida{},
 		&models.ReporteSalidaAutomatica{},
-		
+
 		// Catálogos (tablas por tema; antes tema-parametro)
 		&models.TipoDocumento{},
 		&models.Genero{},
@@ -148,7 +148,7 @@ func Migrate() error {
 		&complementarios.PersonaCaracterizacion{},
 		&complementarios.SofiaValidationProgress{},
 		&complementarios.SenasofiaplusValidationLog{},
-		
+
 		// Otros
 		&models.Login{},
 		&models.RegistroActividades{},
@@ -161,13 +161,19 @@ func Migrate() error {
 		&models.EleccionVoto{},
 		&models.EleccionResultado{},
 		&models.RepresentanteAprendiz{},
+		&models.LmsCarpetaPersona{},
+		&models.LmsCarpetaFicha{},
+		&models.LmsActividad{},
+		&models.LmsActividadArchivo{},
+		&models.LmsEntrega{},
+		&models.LmsEntregaArchivo{},
 		&models.CarnetSolicitud{},
 	)
-	
+
 	if err != nil {
 		return err
 	}
-	
+
 	log.Println("Migraciones completadas exitosamente")
 	return nil
 }

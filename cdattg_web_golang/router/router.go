@@ -2,6 +2,7 @@ package router
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/sena/cdattg-web-golang/authz"
 	"github.com/sena/cdattg-web-golang/database"
 	"github.com/sena/cdattg-web-golang/handlers"
 	"github.com/sena/cdattg-web-golang/middleware"
@@ -55,6 +56,10 @@ const (
 	permVerAccesoSede                     = "VER ACCESO SEDE"
 	permBorrarAccesoSede                  = "BORRAR ACCESO SEDE"
 	permRegistrarPersona                  = "REGISTRAR PERSONA"
+	permVerLMS                            = "VER LMS"
+	permEntrarAulaLMS                     = "ENTRAR AULA"
+	permPublicarActividadLMS              = "PUBLICAR ACTIVIDAD"
+	routeLmsActividad                     = "/aulas/:fichaId/actividades/:actividadId"
 )
 
 func SetupRouter() *gin.Engine {
@@ -107,6 +112,8 @@ func SetupRouter() *gin.Engine {
 	vigilanciaAccesoHandler := handlers.NewVigilanciaAccesoHandler()
 	vigilanciaPersonaHandler := handlers.NewVigilanciaPersonaHandler()
 	complementariosHandler := handlers.NewComplementariosHandler()
+	lmsHandler := handlers.NewLmsHandler()
+	lmsAuditoriaHandler := handlers.NewLmsAuditoriaHandler()
 
 	// Rutas públicas
 	api := r.Group("/api")
@@ -365,6 +372,26 @@ func SetupRouter() *gin.Engine {
 
 			elecciones := protected.Group("/elecciones")
 			registerEleccionRoutes(elecciones, eleccionHandler)
+
+			lms := protected.Group("/lms")
+			{
+				lms.GET("/aulas", middleware.RequirePermission(authz.ObjLMS, permVerLMS), lmsHandler.ListAulas)
+				lms.GET("/auditoria/personas", middleware.RequireSuperAdmin(), lmsAuditoriaHandler.Buscar)
+				lms.GET("/auditoria/fichas/:fichaId/personas", middleware.RequireSuperAdmin(), lmsAuditoriaHandler.ListarFicha)
+				lms.GET("/auditoria/personas/:personaId", middleware.RequireSuperAdmin(), lmsAuditoriaHandler.Persona)
+				lms.GET("/auditoria/personas/:personaId/tipos/:tipo", middleware.RequireSuperAdmin(), lmsAuditoriaHandler.Tipo)
+				lms.GET("/aulas/:fichaId", middleware.RequirePermission(authz.ObjLMS, permEntrarAulaLMS), lmsHandler.GetAula)
+				lms.GET("/aulas/:fichaId/calificaciones", middleware.RequirePermission(authz.ObjLMS, permEntrarAulaLMS), lmsHandler.HistorialCalificaciones)
+				lms.POST("/aulas/:fichaId/actividades", middleware.RequirePermission(authz.ObjLMS, permPublicarActividadLMS), lmsHandler.CreateActividad)
+				lms.PUT(routeLmsActividad, middleware.RequirePermission(authz.ObjLMS, permPublicarActividadLMS), lmsHandler.UpdateActividad)
+				lms.DELETE(routeLmsActividad, middleware.RequirePermission(authz.ObjLMS, permPublicarActividadLMS), lmsHandler.DeleteActividad)
+				lms.GET(routeLmsActividad, middleware.RequirePermission(authz.ObjLMS, permEntrarAulaLMS), lmsHandler.GetActividad)
+				lms.POST(routeLmsActividad+"/entregas", middleware.RequirePermission(authz.ObjLMS, permEntrarAulaLMS), lmsHandler.Entregar)
+				lms.POST(routeLmsActividad+"/entregas/deshacer", middleware.RequirePermission(authz.ObjLMS, permEntrarAulaLMS), lmsHandler.DeshacerEntrega)
+				lms.PUT(routeLmsActividad+"/entregas/:entregaId/nota", middleware.RequirePermission(authz.ObjLMS, permPublicarActividadLMS), lmsHandler.Calificar)
+				lms.GET(routeLmsActividad+"/archivos/:archivoId", middleware.RequirePermission(authz.ObjLMS, permEntrarAulaLMS), lmsHandler.DescargarArchivo)
+				lms.GET(routeLmsActividad+"/entregas/:entregaId/archivos/:archivoId", middleware.RequirePermission(authz.ObjLMS, permEntrarAulaLMS), lmsHandler.DescargarArchivoEntrega)
+			}
 
 			vigilancia := protected.Group("/vigilancia/acceso")
 			{

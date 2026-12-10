@@ -31,6 +31,9 @@ func main() {
 	if err := seeders.SyncEleccionPermissionsToRoles(database.GetDB()); err != nil {
 		log.Fatal("Error sincronizando permisos de elecciones:", err)
 	}
+	if err := seeders.SyncLMSPermissionsToRoles(database.GetDB()); err != nil {
+		log.Fatal("Error sincronizando permisos LMS:", err)
+	}
 	if err := seeders.SyncCarnetDigitalPermission(database.GetDB()); err != nil {
 		log.Fatal("Error sincronizando permiso de carnet digital:", err)
 	}

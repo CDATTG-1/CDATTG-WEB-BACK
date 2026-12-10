@@ -76,6 +76,11 @@ var (
 		ActRegistrarAccesoSede,
 		ActVerAccesoSede,
 	}
+	PermisosLMS = []string{
+		ActVerLMS,
+		ActEntrarAulaLMS,
+		ActPublicarActividadLMS,
+	}
 	PermisosCarnet = []string{ActVerCarnetDigital, ActValidarCarnetDigital, ActVerCarnetBiblioteca, ActMarcarCarnetBiblioteca, ActConfigurarCarnet, ActSolicitarCarnetPerdida, ActValidarCarnetPerdida}
 )
 
@@ -95,6 +100,9 @@ const (
 	ActSolicitarCarnetPerdida = "SOLICITAR CARNET PERDIDA"
 	ActValidarCarnetPerdida   = "VALIDAR CARNET PERDIDA"
 	ActRegistrarPersonaVig    = "REGISTRAR PERSONA"
+	ActVerLMS                 = "VER LMS"
+	ActEntrarAulaLMS          = "ENTRAR AULA"
+	ActPublicarActividadLMS   = "PUBLICAR ACTIVIDAD"
 
 	ObjPersona                   = "persona"
 	ObjPrograma                  = "programa"
@@ -108,6 +116,7 @@ const (
 	ObjEleccion                  = "eleccion"
 	ObjUsuario                   = "usuario"
 	ObjVigilancia                = "vigilancia"
+	ObjLMS                       = "lms"
 	ObjCarnet                    = "carnet"
 	ObjInventario                = "inventario"
 	ObjProducto                  = "producto"
@@ -179,6 +188,9 @@ func AllPermissionPairs() []struct{ Obj, Act string } {
 	}
 	for _, act := range PermisosVigilancia {
 		out = append(out, struct{ Obj, Act string }{ObjVigilancia, act})
+	}
+	for _, act := range PermisosLMS {
+		out = append(out, struct{ Obj, Act string }{ObjLMS, act})
 	}
 	out = append(out, struct{ Obj, Act string }{ObjVigilancia, ActBorrarAccesoSede})
 	for _, act := range PermisosCarnet {

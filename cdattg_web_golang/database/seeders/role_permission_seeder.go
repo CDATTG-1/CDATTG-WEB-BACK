@@ -45,6 +45,9 @@ func RunRolePermissionSeeder(db *gorm.DB) error {
 	if err := seedVigilanciaPermissions(e); err != nil {
 		return err
 	}
+	if err := seedLMSPermissions(e); err != nil {
+		return err
+	}
 	if err := seedPersonalRolPermissions(e); err != nil {
 		return err
 	}
@@ -94,6 +97,9 @@ func seedAdminOrCoordinatorStack(e *casbin.Enforcer, role string, withUsuario bo
 	if err := addPermissionsForObject(e, role, authz.ObjAsistencia, authz.PermisosAsistencia); err != nil {
 		return err
 	}
+	if err := addPermissionsForObject(e, role, authz.ObjLMS, authz.PermisosLMS); err != nil {
+		return err
+	}
 	if withUsuario {
 		return addPermissionsForObject(e, role, authz.ObjUsuario, authz.PermisosUsuario)
 	}
@@ -106,6 +112,9 @@ func seedInstructorPermissions(e *casbin.Enforcer) error {
 	}
 	instructorAsistencia := []string{"VER ASISTENCIA", "TOMAR ASISTENCIA", "VER MI AGENDA"}
 	if err := addPermissionsForObject(e, "INSTRUCTOR", authz.ObjAsistencia, instructorAsistencia); err != nil {
+		return err
+	}
+	if err := addPermissionsForObject(e, "INSTRUCTOR", authz.ObjLMS, authz.PermisosLMS); err != nil {
 		return err
 	}
 	if _, err := authz.AddPermissionForRole(e, "INSTRUCTOR", authz.ObjPersona, authz.ActVerPersona); err != nil {
@@ -154,6 +163,9 @@ func seedAprendizPermissions(e *casbin.Enforcer) error {
 		return err
 	}
 	if _, err := authz.AddPermissionForRole(e, "APRENDIZ", authz.ObjAsistencia, "VER MIS INASISTENCIAS"); err != nil {
+		return err
+	}
+	if err := addPermissionsForObject(e, "APRENDIZ", authz.ObjLMS, []string{authz.ActVerLMS, authz.ActEntrarAulaLMS}); err != nil {
 		return err
 	}
 	if _, err := authz.AddPermissionForRole(e, "APRENDIZ", authz.ObjCarnet, authz.ActVerCarnetDigital); err != nil {
@@ -234,6 +246,28 @@ func seedVigilanciaPermissions(e *casbin.Enforcer) error {
 		return err
 	}
 	return seedSupervigilanteAltaPersonal(e)
+}
+
+func seedLMSPermissions(e *casbin.Enforcer) error {
+	for _, role := range []string{"ADMINISTRADOR", "COORDINADOR", "INSTRUCTOR"} {
+		if err := addPermissionsForObject(e, role, authz.ObjLMS, authz.PermisosLMS); err != nil {
+			return err
+		}
+	}
+	return addPermissionsForObject(e, "APRENDIZ", authz.ObjLMS, []string{authz.ActVerLMS, authz.ActEntrarAulaLMS})
+}
+
+// SyncLMSPermissionsToRoles agrega permisos LMS a instalaciones existentes.
+func SyncLMSPermissionsToRoles(db *gorm.DB) error {
+	log.Println("Sincronizando permisos LMS...")
+	e, err := authz.GetEnforcer(db)
+	if err != nil {
+		return err
+	}
+	if err := seedLMSPermissions(e); err != nil {
+		return err
+	}
+	return e.SavePolicy()
 }
 
 // seedFPIPermissions: perfil mínimo para el módulo FPI (Sofía/Betowa) + ver/editar mi persona.

@@ -226,6 +226,10 @@ func RequirePermission(obj, act string) gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		if tryFallbackLmsConsulta(c, obj, act) {
+			c.Next()
+			return
+		}
 		handleRequirePermissionDenied(c, obj, act, err)
 	}
 }
@@ -318,7 +322,7 @@ func RequirePermissionLeerFichaIndividual() gin.HandlerFunc {
 				return
 			}
 		}
-		if fichaID, ok := uintFromParam(c, "id"); ok && instructorTieneFichaAsignada(c, fichaID) {
+		if fichaID, ok := uintFromParam(c, "id"); ok && usuarioPuedeVerFichaComoMiembro(c, fichaID) {
 			c.Next()
 			return
 		}
@@ -513,6 +517,10 @@ func RequirePermissionListInstructoresFicha() gin.HandlerFunc {
 				c.Next()
 				return
 			}
+			if fichaID, ok := uintFromParam(c, "id"); ok && usuarioPuedeVerFichaComoMiembro(c, fichaID) {
+				c.Next()
+				return
+			}
 		}
 		c.JSON(http.StatusForbidden, gin.H{
 			"error": "No tiene permiso para GESTIONAR INSTRUCTORES FICHA en ficha",
@@ -538,7 +546,7 @@ func RequirePermissionListAprendicesFicha() gin.HandlerFunc {
 			}
 		}
 		if c.Request.Method == http.MethodGet {
-			if fichaID, ok := uintFromParam(c, "id"); ok && instructorTieneFichaAsignada(c, fichaID) {
+			if fichaID, ok := uintFromParam(c, "id"); ok && usuarioPuedeVerFichaComoMiembro(c, fichaID) {
 				c.Next()
 				return
 			}
