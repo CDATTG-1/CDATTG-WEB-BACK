@@ -13,6 +13,13 @@ import (
 
 var errEntregaSinArchivo = fmt.Errorf("adjunte al menos un archivo")
 
+func errTopeArchivosEntrega(existentes, nuevos int) error {
+	if nuevos == 0 || existentes+nuevos <= lmsMaxArchivos {
+		return nil
+	}
+	return fmt.Errorf("máximo %d archivos por entrega", lmsMaxArchivos)
+}
+
 func guardarArchivosEntrega(
 	repo repositories.LmsEntregaRepository,
 	userID, fichaID, actividadID, aprendizID, entregaID uint,

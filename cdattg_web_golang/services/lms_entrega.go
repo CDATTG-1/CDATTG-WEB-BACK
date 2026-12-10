@@ -60,25 +60,42 @@ func (s *lmsAulaService) Entregar(userID, fichaID, actividadID uint, files []*mu
 	if err := exigirEntregaAprendiz(ap); err != nil {
 		return nil, err
 	}
-	if len(files) == 0 {
-		return nil, errEntregaSinArchivo
-	}
-	if err := validarArchivosEntrega(files); err != nil {
-		return nil, err
-	}
 	act, err := s.actividadDeFicha(fichaID, actividadID)
 	if err != nil {
 		return nil, err
 	}
-	row, err := s.obtenerOCrearEntrega(userID, actividadID, ap.ID)
-	if err != nil {
+	row, err := s.entregas.FindByActividadYAprendiz(actividadID, ap.ID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		row = nil
+	} else if err != nil {
 		return nil, err
 	}
-	if row.Calificacion != nil {
+	if row != nil && row.Calificacion != nil {
 		return nil, errLmsEntregaCalificada
 	}
-	if err := guardarArchivosEntrega(s.entregas, userID, fichaID, actividadID, ap.ID, row.ID, files); err != nil {
-		return nil, err
+	if len(files) == 0 && (row == nil || len(row.Archivos) == 0) {
+		return nil, errEntregaSinArchivo
+	}
+	if len(files) > 0 {
+		if err := validarArchivosEntrega(files); err != nil {
+			return nil, err
+		}
+		if row != nil {
+			if err := errTopeArchivosEntrega(len(row.Archivos), len(files)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if row == nil {
+		row, err = s.obtenerOCrearEntrega(userID, actividadID, ap.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(files) > 0 {
+		if err := guardarArchivosEntrega(s.entregas, userID, fichaID, actividadID, ap.ID, row.ID, files); err != nil {
+			return nil, err
+		}
 	}
 	fresh, err := s.entregas.FindByActividadYAprendiz(actividadID, ap.ID)
 	if err != nil {
