@@ -11,6 +11,7 @@ RUN go mod download
 # Copia explícita del código fuente (evita COPY recursivo de archivos sensibles)
 COPY main.go ./
 COPY authz ./authz
+COPY assets ./assets
 COPY cmd ./cmd
 COPY config ./config
 COPY database ./database
