@@ -47,6 +47,7 @@ func claveAnalisis(userID uint, roles []string, p AsistenciaAnalisisParams) stri
 		strconv.FormatUint(uint64(apr), 10),
 		strconv.FormatUint(uint64(regional), 10),
 		strconv.FormatUint(uint64(sede), 10),
+		strconv.FormatBool(p.Historico),
 	}, "|")
 }
 
@@ -61,6 +62,7 @@ type AsistenciaAnalisisParams struct {
 	TipoFormacion string // FORMACION_REGULAR | MEDIA_TECNICA | FORMACION_COMPLEMENTARIA | vacío=todas
 	AprendizID    *uint
 	DiaSemanaID   *int
+	Historico     bool // el resumen de cumplimiento arranca en el inicio de cada ficha
 }
 
 type AnalisisRegistrosAprendizParams struct {
@@ -203,6 +205,9 @@ func (s *asistenciaAnalisisService) calcularAnalisis(userID uint, roles []string
 	cumplimiento, fichasFiltro, err := s.buildCumplimiento(desde, hasta, sedeIDs, fichaIDs, filtrosSesion, horaPeriodo.sesionesPorFicha)
 	if err != nil {
 		return nil, err
+	}
+	if p.Historico {
+		s.aplicarDiasDeVidaEnCumplimiento(&cumplimiento, fichasFiltro, horaVida.sesionesPorFicha, time.Now(), hasta.Add(-24*time.Hour))
 	}
 	igualarDetalleConCumplimiento(&horaVida.section, horaVida.sesionesPorFicha, cumplimiento, fichasFiltro)
 	diaSemana, err := s.buildSemanaAnterior(sedeIDs, jornada, p.DiaSemanaID, fichaIDs, estadoFicha, tipoFormacion)

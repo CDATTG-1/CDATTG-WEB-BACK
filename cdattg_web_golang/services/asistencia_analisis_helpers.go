@@ -133,6 +133,17 @@ func sedeIDUnica(sedeIDs []uint) *uint {
 	return &sedeIDs[0]
 }
 
+func inicioVidaFicha(f models.FichaCaracterizacion) (string, bool) {
+	if f.FechaInicio != nil && !f.FechaInicio.IsZero() {
+		return fechaCalendario(*f.FechaInicio).Format(time.DateOnly), true
+	}
+	if f.CreatedAt.IsZero() {
+		return "", false
+	}
+	enBogota := f.CreatedAt.In(utils.AppLocation())
+	return enBogota.Format(time.DateOnly), true
+}
+
 func fichaPasaFiltrosAnalisis(
 	f *models.FichaCaracterizacion,
 	d time.Time,
@@ -246,6 +257,163 @@ func (s *asistenciaAnalisisService) calcularCumplimientoDias(
 		s.acumularDiaCumplimiento(f, d, loc, sesiones, &out)
 	}
 	return out
+}
+
+// aplicarDiasDeVidaEnCumplimiento deja en la tabla los días de formación de toda
+// la vida de la ficha. El detalle día a día sigue siendo el del período filtrado.
+func (s *asistenciaAnalisisService) aplicarDiasDeVidaEnCumplimiento(
+	sec *dto.AnalisisCumplimientoSection,
+	fichas []models.FichaCaracterizacion,
+	sesiones map[uint]*fichaSesionesAgrupadas,
+	hoy, tope time.Time,
+) {
+	s.precargarCalendarioDeVida(fichas, sec, hoy, tope)
+	aplicarTotalesDeFormacion(sec, fichas, sesiones, hoy, tope, s.fichaTieneFormacionEnDia)
+}
+
+func (s *asistenciaAnalisisService) precargarCalendarioDeVida(
+	fichas []models.FichaCaracterizacion,
+	sec *dto.AnalisisCumplimientoSection,
+	hoy, tope time.Time,
+) {
+	if s == nil || sec == nil {
+		return
+	}
+	porID := indexarFichas(fichas)
+	var desde, hasta time.Time
+	hay := false
+	for i := range sec.Items {
+		f := porID[sec.Items[i].FichaID]
+		if f == nil {
+			continue
+		}
+		inicio, fin, ok := rangoVidaFicha(*f, hoy, tope)
+		if !ok {
+			continue
+		}
+		if !hay || inicio.Before(desde) {
+			desde = inicio
+		}
+		if !hay || fin.After(hasta) {
+			hasta = fin
+		}
+		hay = true
+	}
+	if !hay {
+		return
+	}
+	s.precargarCalendarioFichas(fichas, desde, hasta.AddDate(0, 0, 1))
+}
+
+func aplicarTotalesDeFormacion(
+	sec *dto.AnalisisCumplimientoSection,
+	fichas []models.FichaCaracterizacion,
+	sesiones map[uint]*fichaSesionesAgrupadas,
+	hoy, tope time.Time,
+	esFormacion func(*models.FichaCaracterizacion, time.Time) bool,
+) {
+	if sec == nil {
+		return
+	}
+	porID := indexarFichas(fichas)
+	for i := range sec.Items {
+		item := &sec.Items[i]
+		f := porID[item.FichaID]
+		if f == nil {
+			continue
+		}
+		inicio, fin, ok := rangoVidaFicha(*f, hoy, tope)
+		if !ok {
+			item.DiasProgramados = 0
+			item.DiasConSesion = 0
+			item.PctCumplimiento = 0
+			continue
+		}
+		item.DiasProgramados = diasDeFormacion(inicio, fin, f, esFormacion)
+		item.DiasConSesion = diasConAsistencia(sesiones[item.FichaID], inicio.Format(time.DateOnly), fin.Format(time.DateOnly))
+		item.PctCumplimiento = porcentajeDias(item.DiasConSesion, item.DiasProgramados)
+	}
+}
+
+func indexarFichas(fichas []models.FichaCaracterizacion) map[uint]*models.FichaCaracterizacion {
+	porID := make(map[uint]*models.FichaCaracterizacion, len(fichas))
+	for i := range fichas {
+		porID[fichas[i].ID] = &fichas[i]
+	}
+	return porID
+}
+
+func rangoVidaFicha(f models.FichaCaracterizacion, hoy, tope time.Time) (time.Time, time.Time, bool) {
+	inicioTxt, ok := inicioVidaFicha(f)
+	if !ok {
+		return time.Time{}, time.Time{}, false
+	}
+	loc := utils.AppLocation()
+	inicio, errInicio := time.ParseInLocation(time.DateOnly, inicioTxt, loc)
+	fin, errFin := time.ParseInLocation(time.DateOnly, finVidaFicha(f, hoy, tope), loc)
+	if errInicio != nil || errFin != nil || fin.Before(inicio) {
+		return time.Time{}, time.Time{}, false
+	}
+	return inicio, fin, true
+}
+
+// diasDeFormacion cuenta solo los días en los que la ficha tiene clase.
+// Un sábado o un festivo no entra.
+func diasDeFormacion(
+	inicio, fin time.Time,
+	f *models.FichaCaracterizacion,
+	esFormacion func(*models.FichaCaracterizacion, time.Time) bool,
+) int {
+	if esFormacion == nil || f == nil || fin.Before(inicio) {
+		return 0
+	}
+	total := 0
+	for d := inicio; !d.After(fin); d = d.AddDate(0, 0, 1) {
+		if esFormacion(f, d) {
+			total++
+		}
+	}
+	return total
+}
+
+func finVidaFicha(f models.FichaCaracterizacion, hoy, tope time.Time) string {
+	fin := hoy.In(utils.AppLocation()).Format(time.DateOnly)
+	if !tope.IsZero() {
+		if candidato := tope.In(utils.AppLocation()).Format(time.DateOnly); candidato < fin {
+			fin = candidato
+		}
+	}
+	if f.FechaFin != nil && !f.FechaFin.IsZero() {
+		if candidato := fechaCalendario(*f.FechaFin).Format(time.DateOnly); candidato < fin {
+			fin = candidato
+		}
+	}
+	if f.FechaInactivacion != nil && !f.FechaInactivacion.IsZero() {
+		if candidato := fechaCalendario(*f.FechaInactivacion).Format(time.DateOnly); candidato < fin {
+			fin = candidato
+		}
+	}
+	return fin
+}
+
+func diasConAsistencia(entrada *fichaSesionesAgrupadas, desde, hasta string) int {
+	if entrada == nil {
+		return 0
+	}
+	total := 0
+	for fecha := range entrada.fechas {
+		if fecha >= desde && fecha <= hasta {
+			total++
+		}
+	}
+	return total
+}
+
+func porcentajeDias(conSesion, dias int) float64 {
+	if dias <= 0 {
+		return 0
+	}
+	return math.Round(float64(conSesion)/float64(dias)*1000) / 10
 }
 
 func (s *asistenciaAnalisisService) itemCumplimientoFicha(

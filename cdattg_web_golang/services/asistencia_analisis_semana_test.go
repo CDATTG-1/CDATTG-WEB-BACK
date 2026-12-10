@@ -91,3 +91,37 @@ func TestPromedioUsaSoloHorasRegistradas(t *testing.T) {
 		t.Fatalf("salida = %s", res.section.PromedioHoraSalida)
 	}
 }
+
+func TestDiasProgramadosSonDeFormacionNoCalendario(t *testing.T) {
+	inicio := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)
+	fin := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
+	ficha := models.FichaCaracterizacion{FechaInicio: &inicio, FechaFin: &fin}
+	ficha.ID = 7
+	hoy := time.Date(2026, 12, 9, 15, 0, 0, 0, utils.AppLocation())
+	sec := dto.AnalisisCumplimientoSection{Items: []dto.AnalisisCumplimientoFicha{{
+		FichaID:         7,
+		DiasProgramados: 60,
+		DiasConSesion:   0,
+		TotalSesiones:   4,
+		DetalleDias:     []dto.AnalisisCumplimientoDia{{Fecha: "2026-12-01", Programado: true}},
+	}}}
+	sesiones := map[uint]*fichaSesionesAgrupadas{
+		7: {fechas: map[string]struct{}{
+			"2026-03-04": {},
+			"2026-03-07": {},
+			"2026-06-04": {},
+		}},
+	}
+	aplicarTotalesDeFormacion(&sec, []models.FichaCaracterizacion{ficha}, sesiones, hoy, time.Time{}, func(_ *models.FichaCaracterizacion, d time.Time) bool {
+		return d.Weekday() != time.Saturday && d.Weekday() != time.Sunday
+	})
+	if sec.Items[0].DiasProgramados != 5 {
+		t.Fatalf("días de formación = %d", sec.Items[0].DiasProgramados)
+	}
+	if sec.Items[0].DiasConSesion != 2 {
+		t.Fatalf("con sesión = %d", sec.Items[0].DiasConSesion)
+	}
+	if sec.Items[0].TotalSesiones != 4 || len(sec.Items[0].DetalleDias) != 1 {
+		t.Fatal("el detalle del período no se toca")
+	}
+}

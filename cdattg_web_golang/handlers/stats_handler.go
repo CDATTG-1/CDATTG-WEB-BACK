@@ -12,8 +12,17 @@ import (
 )
 
 type StatsHandler struct {
-	dashboardSvc  services.DashboardResumenService
-	analisisSvc   services.AsistenciaAnalisisService
+	dashboardSvc services.DashboardResumenService
+	analisisSvc  services.AsistenciaAnalisisService
+}
+
+func esHistorico(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "si", "sí":
+		return true
+	default:
+		return false
+	}
 }
 
 func NewStatsHandler() *StatsHandler {
@@ -82,6 +91,7 @@ func (h *StatsHandler) GetAsistenciaAnalisis(c *gin.Context) {
 		EstadoFicha:   c.Query("estado_ficha"),
 		TipoFormacion: c.Query("tipo_formacion"),
 		FichaBusqueda: strings.TrimSpace(c.Query("ficha")),
+		Historico:     esHistorico(c.Query("historico")),
 	}
 	if v := c.Query("regional_id"); v != "" {
 		if id, err := strconv.ParseUint(v, 10, 64); err == nil {
