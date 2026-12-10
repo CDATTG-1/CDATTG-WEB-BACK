@@ -361,6 +361,10 @@ func (s *fichaService) finalizeFichaCreate(f *models.FichaCaracterizacion, req d
 		_ = s.fichaRepo.Delete(f.ID)
 		return err
 	}
+	if err := exigirInstructorIDNoAprendizDeFicha(*f.InstructorID, f.ID, instRepo, s.aprendizRepo); err != nil {
+		_ = s.fichaRepo.Delete(f.ID)
+		return err
+	}
 	if err := SincronizarInstructorLiderEnPivote(f, s.instFichaRepo); err != nil {
 		return fmt.Errorf(errFmtSyncInstructorLider, err)
 	}
@@ -421,6 +425,11 @@ func (s *fichaService) Update(id uint, req dto.FichaCaracterizacionRequest) (*dt
 	if req.StatusManual != nil || req.Status != nil {
 		marcarFechaInactivacion(f, f.StatusManual, req.StatusManual)
 		f.StatusManual = req.StatusManual
+	}
+	if f.InstructorID != nil && *f.InstructorID > 0 {
+		if err := exigirInstructorIDNoAprendizDeFicha(*f.InstructorID, f.ID, repositories.NewInstructorRepository(), s.aprendizRepo); err != nil {
+			return nil, err
+		}
 	}
 	// El estado efectivo siempre se recalcula: respeta el override manual o las fechas de vigencia.
 	f.Status = calcularEstadoFicha(f, time.Now())
@@ -486,6 +495,9 @@ func (s *fichaService) AsignarInstructores(fichaID uint, req dto.AsignarInstruct
 	for _, it := range req.Instructores {
 		esInstructorLider := it.InstructorID == req.InstructorLiderID
 		if err := ValidarAsignacionInstructor(it.InstructorID, fichaID, esInstructorLider, instRepo, s.fichaRepo, s.instFichaRepo); err != nil {
+			return fmt.Errorf("instructor %d: %w", it.InstructorID, err)
+		}
+		if err := exigirInstructorIDNoAprendizDeFicha(it.InstructorID, fichaID, instRepo, s.aprendizRepo); err != nil {
 			return fmt.Errorf("instructor %d: %w", it.InstructorID, err)
 		}
 	}
@@ -856,12 +868,16 @@ func (s *fichaService) AsignarAprendices(fichaID uint, personas []uint) error {
 		return errors.New(msgFichaNoEncontrada)
 	}
 	for _, personaID := range personas {
+		if err := exigirPersonaNoInstructorDeFicha(personaID, fichaID, repositories.NewInstructorRepository(), s.instFichaRepo); err != nil {
+			return err
+		}
 		a, err := s.aprendizRepo.FindByPersonaIDAndFichaID(personaID, fichaID)
 		if err == nil {
 			a.Estado = true
 			a.OcultoEnAsistencia = false
 			_ = s.aprendizRepo.Update(a)
 			_ = EnsureAprendizRoleForPersona(personaID)
+			EnsureCarpetaFichaLms(personaID, fichaID)
 			continue
 		}
 		a = &models.Aprendiz{
@@ -874,6 +890,7 @@ func (s *fichaService) AsignarAprendices(fichaID uint, personas []uint) error {
 			return fmt.Errorf("error al asignar aprendiz: %w", err)
 		}
 		_ = EnsureAprendizRoleForPersona(personaID)
+		EnsureCarpetaFichaLms(personaID, fichaID)
 	}
 	return nil
 }
