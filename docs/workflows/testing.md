@@ -6,9 +6,9 @@ Garantizar estabilidad funcional, seguridad de cambios y confianza en despliegue
 
 ## Estado actual observado
 
-- Backend Go con pruebas unitarias/integracion puntuales (`go test ./...`).
-- Frontend con lint y build disponibles.
-- No se detecta pipeline CI/CD versionado en repo.
+- Backend Go con pruebas unitarias e integración de rutas (`go test ./...`).
+- Frontend con 185 pruebas unitarias y build de producción disponibles.
+- GitHub Actions ejecuta pruebas y build en cambios del backend y del frontend.
 
 ## Estrategia recomendada por niveles
 

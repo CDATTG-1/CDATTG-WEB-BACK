@@ -6,7 +6,7 @@ Incorporar al backend actual un módulo LMS ligado a las fichas de caracterizaci
 
 ## Estado
 
-El primer alcance del backend está implementado: aulas por ficha, publicaciones y adjuntos, entregas PDF, revisión y calificación, historial de notas y auditoría restringida a superadministración. La interfaz y su integración quedan fuera de esta entrega.
+El backend y el frontend del primer alcance están implementados: aulas por ficha, publicaciones y adjuntos, entregas PDF, revisión y calificación, historial de notas y auditoría restringida a superadministración. La compilación de ambos proyectos está verificada. La validación funcional en una base de integración con usuarios por rol está documentada en [`integration-validation.md`](integration-validation.md) y queda pendiente de ejecutarse contra un entorno con datos de prueba.
 
 ## Alcance funcional
 
@@ -22,7 +22,7 @@ El primer alcance del backend está implementado: aulas por ficha, publicaciones
 2. **Persistencia y permisos:** agregar modelos y parches de esquema idempotentes, registrar los permisos LMS en Casbin y sincronizarlos al iniciar la API. Completado.
 3. **Servicios y API:** incorporar repositorios, validaciones de acceso por ficha, gestión de actividades, entregas, calificaciones, descargas e historial. Completado.
 4. **Archivos y controles de acceso:** conservar los archivos en almacenamiento privado, comprobar pertenencia y relación con la actividad en cada descarga, y limitar acciones según rol y estado. Completado.
-5. **Integración y documentación:** documentar rutas y configuración y conectar la matrícula y el estado de instructor con el acceso LMS. Completado. La validación funcional con usuarios reales queda para el despliegue de integración.
+5. **Integración y documentación:** conectar la matrícula y el estado de instructor con el acceso LMS, integrar las pantallas en las rutas protegidas del frontend y documentar rutas y configuración. Completado. La matriz funcional de integración está preparada, pendiente de ejecutarse en un entorno con datos de prueba.
 
 ## Criterios de aceptación
 

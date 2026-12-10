@@ -1,0 +1,27 @@
+name: Backend validation
+
+on:
+  push:
+    paths:
+      - '.github/workflows/backend-ci.yml'
+      - 'cdattg_web_golang/**'
+  pull_request:
+    paths:
+      - '.github/workflows/backend-ci.yml'
+      - 'cdattg_web_golang/**'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cdattg_web_golang/go.mod
+          cache-dependency-path: cdattg_web_golang/go.sum
+      - name: Run backend tests
+        working-directory: cdattg_web_golang
+        run: go test ./...
+      - name: Build backend packages
+        working-directory: cdattg_web_golang
+        run: go build ./...
