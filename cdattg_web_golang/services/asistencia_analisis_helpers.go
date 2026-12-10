@@ -83,22 +83,6 @@ func fechasSesionFicha(agrupado map[uint]*fichaSesionesAgrupadas, fichaID uint) 
 	return out
 }
 
-// enriquecerHoraTomaConCumplimiento alinea «días con sesión» del bloque A con «con sesión» del bloque B.
-func enriquecerHoraTomaConCumplimiento(hora *dto.AnalisisHoraTomaSection, cumpl dto.AnalisisCumplimientoSection) {
-	porFicha := make(map[uint]int, len(cumpl.Items))
-	for i := range cumpl.Items {
-		porFicha[cumpl.Items[i].FichaID] = cumpl.Items[i].DiasConSesion
-	}
-	total := 0
-	for i := range hora.DetallePorFicha {
-		if d, ok := porFicha[hora.DetallePorFicha[i].FichaID]; ok {
-			hora.DetallePorFicha[i].DiasConSesion = d
-			total += d
-		}
-	}
-	hora.TotalDiasConSesion = total
-}
-
 func filtrarFichasPorIDs(fichas []models.FichaCaracterizacion, fichaIDs []uint) []models.FichaCaracterizacion {
 	if len(fichaIDs) == 0 {
 		return fichas

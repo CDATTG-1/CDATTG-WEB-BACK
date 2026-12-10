@@ -187,31 +187,32 @@ func (s *asistenciaAnalisisService) calcularAnalisis(userID uint, roles []string
 		return emptyAnalisisResponse(p), nil
 	}
 
-	horaToma, err := s.buildHoraToma(desde, hasta, sedeIDs, fichaIDs, p.AprendizID, repositories.AnalisisSesionFiltros{
+	filtrosSesion := repositories.AnalisisSesionFiltros{
 		Jornada:       jornada,
 		EstadoFicha:   estadoFicha,
 		TipoFormacion: tipoFormacion,
-	})
+	}
+	horaPeriodo, err := s.buildHoraToma(desde, hasta, sedeIDs, fichaIDs, p.AprendizID, filtrosSesion)
 	if err != nil {
 		return nil, err
 	}
-	cumplimiento, err := s.buildCumplimiento(desde, hasta, sedeIDs, fichaIDs, repositories.AnalisisSesionFiltros{
-		Jornada:       jornada,
-		EstadoFicha:   estadoFicha,
-		TipoFormacion: tipoFormacion,
-	}, horaToma.sesionesPorFicha)
+	horaVida, err := s.buildHoraTomaVida(sedeIDs, fichaIDs, p.AprendizID, filtrosSesion)
 	if err != nil {
 		return nil, err
 	}
+	cumplimiento, fichasFiltro, err := s.buildCumplimiento(desde, hasta, sedeIDs, fichaIDs, filtrosSesion, horaPeriodo.sesionesPorFicha)
+	if err != nil {
+		return nil, err
+	}
+	igualarDetalleConCumplimiento(&horaVida.section, horaVida.sesionesPorFicha, cumplimiento, fichasFiltro)
 	diaSemana, err := s.buildSemanaAnterior(sedeIDs, jornada, p.DiaSemanaID, fichaIDs, estadoFicha, tipoFormacion)
 	if err != nil {
 		return nil, err
 	}
-	enriquecerHoraTomaConCumplimiento(&horaToma.section, cumplimiento)
 	return &dto.AsistenciaAnalisisResponse{
 		FechaDesde:   desde.Format(time.DateOnly),
 		FechaHasta:   hasta.Add(-24 * time.Hour).Format(time.DateOnly),
-		HoraToma:     horaToma.section,
+		HoraToma:     horaVida.section,
 		Cumplimiento: cumplimiento,
 		DiaSemana:    diaSemana,
 	}, nil
@@ -578,6 +579,59 @@ func (s *asistenciaAnalisisService) buildHoraToma(
 	}, nil
 }
 
+func (s *asistenciaAnalisisService) buildHoraTomaVida(
+	sedeIDs []uint,
+	fichaIDs []uint,
+	aprendizID *uint,
+	filtros repositories.AnalisisSesionFiltros,
+) (horaTomaBuildResult, error) {
+	rows, err := s.analisisRepo.FindSesionesDeVida(sedeIDs, fichaIDs, aprendizID, filtros)
+	if err != nil {
+		return horaTomaBuildResult{}, err
+	}
+	return armarHoraToma(rows), nil
+}
+
+func armarHoraToma(rows []repositories.SesionDetalleRow) horaTomaBuildResult {
+	loc := utils.AppLocation()
+	agrupado := agruparSesionesPorFicha(rows, loc)
+	allIngreso := make([]int, 0, len(rows))
+	allSalida := make([]int, 0, len(rows))
+	for _, entry := range agrupado {
+		allIngreso = append(allIngreso, entry.minutosIngreso...)
+		allSalida = append(allSalida, entry.minutosSalida...)
+	}
+	detalle := make([]dto.AnalisisHoraTomaPorFicha, 0, len(agrupado))
+	totalSesiones := 0
+	for fid, entrada := range agrupado {
+		totalSesiones += entrada.totalSesiones
+		detalle = append(detalle, dto.AnalisisHoraTomaPorFicha{
+			FichaID:            fid,
+			FichaNumero:        entrada.numero,
+			ProgramaNombre:     entrada.programa,
+			JornadaNombre:      entrada.jornada,
+			FichaActiva:        entrada.activa,
+			PromedioHora:       formatoHoraPromedio(entrada.minutosIngreso),
+			PromedioHoraSalida: formatoHoraPromedio(entrada.minutosSalida),
+			TotalSesiones:      entrada.totalSesiones,
+			DiasConSesion:      len(entrada.fechas),
+		})
+	}
+	sort.Slice(detalle, func(i, j int) bool { return detalle[i].FichaNumero < detalle[j].FichaNumero })
+	return horaTomaBuildResult{
+		section: dto.AnalisisHoraTomaSection{
+			PromedioHora:          formatoHoraPromedio(allIngreso),
+			PromedioMinutosDia:    promedioMinutos(allIngreso),
+			PromedioHoraSalida:    formatoHoraPromedio(allSalida),
+			PromedioMinutosSalida: promedioMinutos(allSalida),
+			TotalSesiones:         totalSesiones,
+			TotalDiasConSesion:    0,
+			DetallePorFicha:       detalle,
+		},
+		sesionesPorFicha: agrupado,
+	}
+}
+
 func (s *asistenciaAnalisisService) fichaTieneFormacionEnDia(f *models.FichaCaracterizacion, dia time.Time) bool {
 	if f == nil {
 		return false
@@ -620,10 +674,10 @@ func (s *asistenciaAnalisisService) buildCumplimiento(
 	fichaIDs []uint,
 	filtros repositories.AnalisisSesionFiltros,
 	sesionesPorFicha map[uint]*fichaSesionesAgrupadas,
-) (dto.AnalisisCumplimientoSection, error) {
+) (dto.AnalisisCumplimientoSection, []models.FichaCaracterizacion, error) {
 	fichas, err := s.fichaRepo.FindSolapandoRango(desde, hasta, sedeIDs, filtros.Jornada, false, filtros.EstadoFicha)
 	if err != nil {
-		return dto.AnalisisCumplimientoSection{}, err
+		return dto.AnalisisCumplimientoSection{}, nil, err
 	}
 	fichas = filtrarFichasPorIDs(fichas, fichaIDs)
 	fichas = filtrarFichasPorTipoFormacion(fichas, filtros.TipoFormacion)
@@ -639,14 +693,81 @@ func (s *asistenciaAnalisisService) buildCumplimiento(
 		}
 		item, err := s.itemCumplimientoFicha(f, desde, hasta, fechasSesionFicha(sesionesPorFicha, f.ID), totalSesiones)
 		if err != nil {
-			return dto.AnalisisCumplimientoSection{}, err
+			return dto.AnalisisCumplimientoSection{}, nil, err
 		}
 		if item != nil {
 			items = append(items, *item)
 		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].PctCumplimiento < items[j].PctCumplimiento })
-	return dto.AnalisisCumplimientoSection{Items: items}, nil
+	return dto.AnalisisCumplimientoSection{Items: items}, fichas, nil
+}
+
+// igualarDetalleConCumplimiento deja en A exactamente las fichas que muestra B.
+// Una ficha fuera de ese filtro se quita. Si no tiene tomas, el promedio queda vacío y las sesiones en cero.
+func igualarDetalleConCumplimiento(
+	hora *dto.AnalisisHoraTomaSection,
+	sesiones map[uint]*fichaSesionesAgrupadas,
+	cumpl dto.AnalisisCumplimientoSection,
+	fichas []models.FichaCaracterizacion,
+) {
+	if hora == nil {
+		return
+	}
+	permitidas := make(map[uint]struct{}, len(cumpl.Items))
+	for i := range cumpl.Items {
+		permitidas[cumpl.Items[i].FichaID] = struct{}{}
+	}
+	filtradas := make([]dto.AnalisisHoraTomaPorFicha, 0, len(cumpl.Items))
+	presentes := make(map[uint]struct{}, len(cumpl.Items))
+	for i := range hora.DetallePorFicha {
+		row := hora.DetallePorFicha[i]
+		if _, ok := permitidas[row.FichaID]; !ok {
+			continue
+		}
+		filtradas = append(filtradas, row)
+		presentes[row.FichaID] = struct{}{}
+	}
+	estado := make(map[uint]bool, len(fichas))
+	for i := range fichas {
+		estado[fichas[i].ID] = fichas[i].Status
+	}
+	for i := range cumpl.Items {
+		item := &cumpl.Items[i]
+		if _, ok := presentes[item.FichaID]; ok {
+			continue
+		}
+		filtradas = append(filtradas, dto.AnalisisHoraTomaPorFicha{
+			FichaID:            item.FichaID,
+			FichaNumero:        item.FichaNumero,
+			ProgramaNombre:     item.ProgramaNombre,
+			JornadaNombre:      item.JornadaNombre,
+			FichaActiva:        estado[item.FichaID],
+			PromedioHora:       "—",
+			PromedioHoraSalida: "—",
+			TotalSesiones:      0,
+		})
+	}
+	sort.Slice(filtradas, func(i, j int) bool { return filtradas[i].FichaNumero < filtradas[j].FichaNumero })
+	hora.DetallePorFicha = filtradas
+
+	ingresos := make([]int, 0)
+	salidas := make([]int, 0)
+	total := 0
+	for i := range filtradas {
+		total += filtradas[i].TotalSesiones
+		entrada := sesiones[filtradas[i].FichaID]
+		if entrada == nil {
+			continue
+		}
+		ingresos = append(ingresos, entrada.minutosIngreso...)
+		salidas = append(salidas, entrada.minutosSalida...)
+	}
+	hora.TotalSesiones = total
+	hora.PromedioHora = formatoHoraPromedio(ingresos)
+	hora.PromedioMinutosDia = promedioMinutos(ingresos)
+	hora.PromedioHoraSalida = formatoHoraPromedio(salidas)
+	hora.PromedioMinutosSalida = promedioMinutos(salidas)
 }
 
 // rangoSemanaAnteriorCompleta devuelve [lunes, lunes) de la semana calendario anterior a la actual.

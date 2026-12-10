@@ -44,6 +44,7 @@ type AnalisisSesionFiltros struct {
 
 type AsistenciaAnalisisRepository interface {
 	FindSesionesDetalle(desde, hasta time.Time, sedeIDs []uint, fichaIDs []uint, aprendizID *uint, filtros AnalisisSesionFiltros) ([]SesionDetalleRow, error)
+	FindSesionesDeVida(sedeIDs []uint, fichaIDs []uint, aprendizID *uint, filtros AnalisisSesionFiltros) ([]SesionDetalleRow, error)
 	FindFechasConSesionPorFicha(fichaID uint, desde, hasta time.Time) (map[string]struct{}, error)
 	CountAprendicesAsistieronEnSesiones(asistenciaIDs []uint, aprendizID *uint) (int, error)
 	FindAsistenciaIDsEnRango(desde, hasta time.Time, sedeIDs []uint, filtros AnalisisSesionFiltros, soloFichasActivas bool) ([]uint, error)
@@ -132,6 +133,66 @@ func (r *asistenciaAnalisisRepository) FindSesionesDetalle(
 			COALESCE(horas.min_ingreso, a.hora_inicio, a.created_at) AS primera_hora,
 			COALESCE(horas.max_salida, a.hora_fin) AS ultima_hora`).
 		Where("a.deleted_at IS NULL AND a.fecha >= ? AND a.fecha < ?", desde, hasta)
+	q = r.applySedeFilter(q, sedeIDs)
+	q = r.applyEstadoFichaFilter(q, filtros.EstadoFicha)
+	q = r.applyTipoFormacionFilter(q, filtros.TipoFormacion)
+	if len(fichaIDs) == 1 {
+		q = q.Where("fc.id = ?", fichaIDs[0])
+	} else if len(fichaIDs) > 1 {
+		q = q.Where("fc.id IN ?", fichaIDs)
+	}
+	if filtros.Jornada != "" {
+		q = q.Where("j.nombre = ?", filtros.Jornada)
+	}
+	if aprendizID != nil && *aprendizID > 0 {
+		q = q.Where(`EXISTS (
+			SELECT 1 FROM asistencia_aprendices aa2
+			INNER JOIN aprendices ap ON ap.id = aa2.aprendiz_ficha_id AND ap.deleted_at IS NULL
+			WHERE aa2.asistencia_id = a.id AND aa2.deleted_at IS NULL AND ap.id = ?
+		)`, *aprendizID)
+	}
+	var rows []SesionDetalleRow
+	if err := q.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+// FindSesionesDeVida trae las tomas reales de cada ficha.
+// El inicio es la fecha cargada; si no hay, el día en que se registró.
+// La hora solo sale de un ingreso o una salida guardados.
+func (r *asistenciaAnalisisRepository) FindSesionesDeVida(
+	sedeIDs []uint,
+	fichaIDs []uint,
+	aprendizID *uint,
+	filtros AnalisisSesionFiltros,
+) ([]SesionDetalleRow, error) {
+	q := r.baseJoin(r.db).
+		Joins(`LEFT JOIN (
+			SELECT aa.asistencia_id,
+			       MIN(aa.hora_ingreso) AS min_ingreso,
+			       MAX(aa.hora_salida) AS max_salida
+			FROM asistencia_aprendices aa
+			WHERE aa.deleted_at IS NULL
+			GROUP BY aa.asistencia_id
+		) horas ON horas.asistencia_id = a.id`).
+		Select(`
+			a.id AS asistencia_id,
+			fc.id AS ficha_id,
+			fc.ficha AS ficha_numero,
+			COALESCE(NULLIF(BTRIM(pf.nombre), ''), NULLIF(BTRIM(fc.nombre), ''), '') AS programa_nombre,
+			COALESCE(j.nombre, '') AS jornada_nombre,
+			fc.status AS ficha_activa,
+			a.fecha AS fecha,
+			horas.min_ingreso AS primera_hora,
+			horas.max_salida AS ultima_hora`).
+		Where(`a.deleted_at IS NULL
+			AND a.fecha::date >= COALESCE(fc.fecha_inicio::date, (fc.created_at AT TIME ZONE 'America/Bogota')::date)
+			AND a.fecha::date <= LEAST(
+				COALESCE(fc.fecha_fin::date, DATE '9999-12-31'),
+				COALESCE(fc.fecha_inactivacion, DATE '9999-12-31'),
+				(CURRENT_TIMESTAMP AT TIME ZONE 'America/Bogota')::date
+			)`)
 	q = r.applySedeFilter(q, sedeIDs)
 	q = r.applyEstadoFichaFilter(q, filtros.EstadoFicha)
 	q = r.applyTipoFormacionFilter(q, filtros.TipoFormacion)
