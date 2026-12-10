@@ -133,6 +133,25 @@ func sedeIDUnica(sedeIDs []uint) *uint {
 	return &sedeIDs[0]
 }
 
+// fichaExistiaElDia dice si la ficha ya tenía fecha o ya estaba registrada ese día.
+func fichaExistiaElDia(f models.FichaCaracterizacion, dia time.Time) bool {
+	inicio, ok := inicioVidaFicha(f)
+	if !ok {
+		return true
+	}
+	diaCivil := fechaCalendario(dia).Format(time.DateOnly)
+	if diaCivil < inicio {
+		return false
+	}
+	if f.FechaFin != nil && !f.FechaFin.IsZero() && diaCivil > fechaCalendario(*f.FechaFin).Format(time.DateOnly) {
+		return false
+	}
+	if f.FechaInactivacion != nil && !f.FechaInactivacion.IsZero() && diaCivil > fechaCalendario(*f.FechaInactivacion).Format(time.DateOnly) {
+		return false
+	}
+	return true
+}
+
 func inicioVidaFicha(f models.FichaCaracterizacion) (string, bool) {
 	if f.FechaInicio != nil && !f.FechaInicio.IsZero() {
 		return fechaCalendario(*f.FechaInicio).Format(time.DateOnly), true
@@ -152,6 +171,9 @@ func fichaPasaFiltrosAnalisis(
 	tipoFormacion string,
 	s *asistenciaAnalisisService,
 ) bool {
+	if f == nil || !fichaExistiaElDia(*f, d) {
+		return false
+	}
 	if !fichaPasaFiltroIDs(f.ID, fichaIDs) {
 		return false
 	}

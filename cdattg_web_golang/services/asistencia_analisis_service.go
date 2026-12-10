@@ -47,6 +47,7 @@ func claveAnalisis(userID uint, roles []string, p AsistenciaAnalisisParams) stri
 		strconv.FormatUint(uint64(apr), 10),
 		strconv.FormatUint(uint64(regional), 10),
 		strconv.FormatUint(uint64(sede), 10),
+		p.Semana,
 		strconv.FormatBool(p.Historico),
 	}, "|")
 }
@@ -62,7 +63,8 @@ type AsistenciaAnalisisParams struct {
 	TipoFormacion string // FORMACION_REGULAR | MEDIA_TECNICA | FORMACION_COMPLEMENTARIA | vacío=todas
 	AprendizID    *uint
 	DiaSemanaID   *int
-	Historico     bool // el resumen de cumplimiento arranca en el inicio de cada ficha
+	Semana        string // lunes de la semana a consultar; vacío = semana anterior
+	Historico     bool   // el resumen de cumplimiento arranca en el inicio de cada ficha
 }
 
 type AnalisisRegistrosAprendizParams struct {
@@ -210,7 +212,7 @@ func (s *asistenciaAnalisisService) calcularAnalisis(userID uint, roles []string
 		s.aplicarDiasDeVidaEnCumplimiento(&cumplimiento, fichasFiltro, horaVida.sesionesPorFicha, time.Now(), hasta.Add(-24*time.Hour))
 	}
 	igualarDetalleConCumplimiento(&horaVida.section, horaVida.sesionesPorFicha, cumplimiento, fichasFiltro)
-	diaSemana, err := s.buildSemanaAnterior(sedeIDs, jornada, p.DiaSemanaID, fichaIDs, estadoFicha, tipoFormacion)
+	diaSemana, err := s.buildSemanaAnterior(p.Semana, sedeIDs, jornada, p.DiaSemanaID, fichaIDs, estadoFicha, tipoFormacion)
 	if err != nil {
 		return nil, err
 	}
@@ -788,7 +790,33 @@ func rangoSemanaAnteriorCompleta(ref time.Time) (time.Time, time.Time) {
 	return mondayPrev, mondayThisWeek
 }
 
+// rangoSemanaElegida devuelve [lunes, lunes siguiente) de la semana pedida.
+// Sin fecha, usa la semana calendario anterior a hoy.
+func rangoSemanaElegida(semana string, ahora time.Time) (time.Time, time.Time, error) {
+	if strings.TrimSpace(semana) == "" {
+		desde, hasta := rangoSemanaAnteriorCompleta(ahora)
+		return desde, hasta, nil
+	}
+	loc := utils.AppLocation()
+	dia, err := time.ParseInLocation(time.DateOnly, strings.TrimSpace(semana), loc)
+	if err != nil {
+		return time.Time{}, time.Time{}, fmt.Errorf("semana inválida")
+	}
+	daysSinceMonday := int(dia.Weekday() - time.Monday)
+	if dia.Weekday() == time.Sunday {
+		daysSinceMonday = 6
+	}
+	monday := time.Date(dia.Year(), dia.Month(), dia.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -daysSinceMonday)
+	hoyLunes, _ := rangoSemanaAnteriorCompleta(ahora)
+	lunesActual := hoyLunes.AddDate(0, 0, 7)
+	if monday.After(lunesActual) {
+		return time.Time{}, time.Time{}, fmt.Errorf("la semana todavía no existe")
+	}
+	return monday, monday.AddDate(0, 0, 7), nil
+}
+
 func (s *asistenciaAnalisisService) buildSemanaAnterior(
+	semana string,
 	sedeIDs []uint,
 	jornada string,
 	diaSemanaID *int,
@@ -797,7 +825,10 @@ func (s *asistenciaAnalisisService) buildSemanaAnterior(
 	tipoFormacion string,
 ) (dto.AnalisisDiaSemanaSection, error) {
 	loc := utils.AppLocation()
-	desde, hasta := rangoSemanaAnteriorCompleta(time.Now())
+	desde, hasta, err := rangoSemanaElegida(semana, time.Now())
+	if err != nil {
+		return dto.AnalisisDiaSemanaSection{}, err
+	}
 	endDay := hasta.Add(-time.Second)
 
 	porDia := make([]dto.AnalisisDiaSemanaFila, 0, 7)

@@ -91,6 +91,7 @@ func (h *StatsHandler) GetAsistenciaAnalisis(c *gin.Context) {
 		EstadoFicha:   c.Query("estado_ficha"),
 		TipoFormacion: c.Query("tipo_formacion"),
 		FichaBusqueda: strings.TrimSpace(c.Query("ficha")),
+		Semana:        strings.TrimSpace(c.Query("semana")),
 		Historico:     esHistorico(c.Query("historico")),
 	}
 	if v := c.Query("regional_id"); v != "" {

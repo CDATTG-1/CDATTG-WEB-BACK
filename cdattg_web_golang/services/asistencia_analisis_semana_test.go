@@ -10,6 +10,55 @@ import (
 	"github.com/sena/cdattg-web-golang/utils"
 )
 
+func TestFichaNuevaNoCuentaEnSemanaAnterior(t *testing.T) {
+	loc := utils.AppLocation()
+	inicio := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	ficha := models.FichaCaracterizacion{FechaInicio: &inicio}
+	diaAnterior := time.Date(2026, 12, 2, 10, 0, 0, 0, loc)
+	if fichaExistiaElDia(ficha, diaAnterior) {
+		t.Fatal("una ficha con fecha de esta semana no debe aparecer en la semana anterior")
+	}
+	diaActual := time.Date(2026, 12, 9, 10, 0, 0, 0, loc)
+	if !fichaExistiaElDia(ficha, diaActual) {
+		t.Fatal("la ficha sí debe contar desde su fecha cargada")
+	}
+}
+
+func TestFichaSinFechaUsaElRegistro(t *testing.T) {
+	loc := utils.AppLocation()
+	ficha := models.FichaCaracterizacion{}
+	ficha.CreatedAt = time.Date(2026, 12, 8, 15, 0, 0, 0, loc)
+	if fichaExistiaElDia(ficha, time.Date(2026, 12, 2, 0, 0, 0, 0, loc)) {
+		t.Fatal("antes del registro la ficha no existía")
+	}
+	if !fichaExistiaElDia(ficha, time.Date(2026, 12, 8, 0, 0, 0, 0, loc)) {
+		t.Fatal("el día del registro sí cuenta")
+	}
+}
+
+func TestRangoSemanaElegidaNormalizaAlLunes(t *testing.T) {
+	loc := utils.AppLocation()
+	ahora := time.Date(2026, 12, 9, 15, 0, 0, 0, loc)
+	desde, hasta, err := rangoSemanaElegida("2026-11-25", ahora)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if desde.Format(time.DateOnly) != "2026-11-23" {
+		t.Fatalf("lunes = %s", desde.Format(time.DateOnly))
+	}
+	if hasta.Format(time.DateOnly) != "2026-11-30" {
+		t.Fatalf("fin = %s", hasta.Format(time.DateOnly))
+	}
+}
+
+func TestRangoSemanaElegidaRechazaElFuturo(t *testing.T) {
+	loc := utils.AppLocation()
+	ahora := time.Date(2026, 12, 9, 15, 0, 0, 0, loc)
+	if _, _, err := rangoSemanaElegida("2026-12-21", ahora); err == nil {
+		t.Fatal("una semana futura no se consulta")
+	}
+}
+
 func TestDetalleIncluyeFichaDelFiltroSinSesiones(t *testing.T) {
 	hora := dto.AnalisisHoraTomaSection{
 		DetallePorFicha: []dto.AnalisisHoraTomaPorFicha{
