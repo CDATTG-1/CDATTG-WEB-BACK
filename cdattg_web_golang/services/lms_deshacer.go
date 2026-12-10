@@ -31,6 +31,12 @@ func (s *lmsAulaService) DeshacerEntrega(userID, fichaID, actividadID uint) (*dt
 	if err != nil {
 		return nil, errors.New("no hay entrega para deshacer")
 	}
+	if row.EntregadoEn.IsZero() {
+		return nil, errLmsEntregaNoEnviada
+	}
+	if row.Calificacion != nil {
+		return nil, errLmsEntregaCalificada
+	}
 	row.EntregadoEn = time.Time{}
 	uid := userID
 	row.UserEditID = &uid

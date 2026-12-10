@@ -74,6 +74,9 @@ func (s *lmsAulaService) Entregar(userID, fichaID, actividadID uint, files []*mu
 	if err != nil {
 		return nil, err
 	}
+	if row.Calificacion != nil {
+		return nil, errLmsEntregaCalificada
+	}
 	if err := guardarArchivosEntrega(s.entregas, userID, fichaID, actividadID, ap.ID, row.ID, files); err != nil {
 		return nil, err
 	}

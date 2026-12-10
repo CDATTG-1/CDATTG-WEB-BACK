@@ -91,6 +91,12 @@ func (s *lmsAulaService) GetAula(userID, fichaID uint) (*dto.LmsAulaDetalle, err
 	marcarActividadesEntregadas(items, s.idsEntregadasDeAprendiz(user, fichaID, acts))
 	marcarCantidadEntregas(items, s.conteoEntregasAula(acts))
 	item := mapFichaAAulaItem(*ficha, len(aps), puede)
+	aprendices := mapAprendicesAula(aps)
+	if !verHist {
+		for i := range aprendices {
+			aprendices[i].Documento = ""
+		}
+	}
 	det := &dto.LmsAulaDetalle{
 		FichaID:           item.FichaID,
 		NumeroFicha:       item.NumeroFicha,
@@ -99,7 +105,7 @@ func (s *lmsAulaService) GetAula(userID, fichaID uint) (*dto.LmsAulaDetalle, err
 		PuedePublicar:     item.PuedePublicar,
 		PuedeVerHistorial: verHist,
 		PuedeEntregar:     lmsAprendizPuedeEntregar(s.aprendizDeUsuario(user, fichaID)),
-		Aprendices:        mapAprendicesAula(aps),
+		Aprendices:        aprendices,
 		Actividades:       items,
 	}
 	return det, nil

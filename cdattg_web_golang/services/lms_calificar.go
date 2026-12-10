@@ -44,6 +44,9 @@ func (s *lmsAulaService) Calificar(
 	if row == nil {
 		return nil, errors.New("entrega no encontrada")
 	}
+	if row.EntregadoEn.IsZero() {
+		return nil, errLmsEntregaNoEnviada
+	}
 	uid := userID
 	row.Calificacion = req.Calificacion
 	row.ComentarioInstructor = strings.TrimSpace(req.Comentario)
@@ -67,6 +70,26 @@ func (s *lmsAulaService) DescargarArchivoEntrega(
 	}
 	if _, err := s.actividadVisibleEnFicha(user, fichaID, actividadID, roles); err != nil {
 		return nil, err
+	}
+	if !s.acceso.puedeVerHistorial(user, fichaID, roles) {
+		if user.PersonaID == nil {
+			return nil, errors.New("archivo no encontrado")
+		}
+		entregas, err := s.entregas.FindByActividadID(actividadID)
+		if err != nil {
+			return nil, errors.New("archivo no encontrado")
+		}
+		propia := false
+		for i := range entregas {
+			if entregas[i].ID == entregaID && entregas[i].Aprendiz != nil &&
+				entregas[i].Aprendiz.PersonaID == *user.PersonaID {
+				propia = true
+				break
+			}
+		}
+		if !propia {
+			return nil, errors.New("archivo no encontrado")
+		}
 	}
 	row, err := s.entregas.FindArchivo(fichaID, actividadID, entregaID, archivoID)
 	if err != nil {

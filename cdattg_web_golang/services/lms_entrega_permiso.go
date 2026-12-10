@@ -13,6 +13,8 @@ import (
 
 // ErrLmsSoloConsulta el aprendiz oculto en asistencia entra al aula pero no entrega.
 var ErrLmsSoloConsulta = errors.New("solo puede consultar el aula; no puede subir archivos")
+var errLmsEntregaCalificada = errors.New("la entrega ya fue calificada y no se puede modificar")
+var errLmsEntregaNoEnviada = errors.New("la entrega no está enviada")
 
 // lmsAprendizPuedeEntregar false si está inactivo u oculto en asistencia.
 func lmsAprendizPuedeEntregar(ap *models.Aprendiz) bool {
