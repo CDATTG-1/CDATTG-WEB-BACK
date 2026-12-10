@@ -33,6 +33,8 @@ Esta documentacion describe la arquitectura, la API, la base de datos y el despl
 - Workflows:
   - `workflows/development.md`
   - `workflows/testing.md`
+- LMS:
+  - `lms/implementation-plan.md`
 
 ## Convenciones usadas
 
